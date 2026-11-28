@@ -484,6 +484,17 @@ async def test_get_protection(client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
+async def test_get_cp_info_and_protection_read_snap7_szl_indexes(client: AsyncClient) -> None:
+    """Mirrors the sync test: SZL 0x0131 index 0x0001 and 0x0232 index 0x0004, as Snap7 reads."""
+    from unittest.mock import AsyncMock, call, patch
+
+    with patch.object(client, "read_szl", new=AsyncMock(wraps=client.read_szl)) as spy:
+        await client.get_cp_info()
+        await client.get_protection()
+    assert spy.call_args_list == [call(0x0131, 0x0001), call(0x0232, 0x0004)]
+
+
+@pytest.mark.asyncio
 async def test_get_block_info(client: AsyncClient) -> None:
     """Mirrors sync test — guards get_block_info dict→TS7BlockInfo conversion."""
     from snap7.type import Block

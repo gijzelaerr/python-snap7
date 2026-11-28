@@ -93,21 +93,25 @@ def parse_cpu_state_szl(szl: S7SZL) -> str:
 
 
 def parse_cp_info_szl(szl: S7SZL) -> S7CpInfo:
-    """Decode SZL 0x0131 (communication processor info) into an :class:`S7CpInfo`.
+    """Decode SZL 0x0131 index 0x0001 (communication capability) into an :class:`S7CpInfo`.
 
-    Layout: four big-endian ``uint16`` fields.
+    Layout, as for the other SZL parsers here: LENTHDR and N_DR (2 bytes each),
+    then the record: index (2), maximum PDU length (2), maximum connections (2),
+    MPI rate (4) and bus rate (4), all big-endian, as Snap7 decodes it. An
+    S7-1500 (CPU 1511-1 PN FW V2.9, 1512SP F-1 PN FW V4.1) answers with that
+    record and zero values.
     """
     info = S7CpInfo()
     data = _szl_data(szl)
 
-    if len(data) >= 2:
-        info.MaxPduLength = struct.unpack(">H", data[0:2])[0]
-    if len(data) >= 4:
-        info.MaxConnections = struct.unpack(">H", data[2:4])[0]
-    if len(data) >= 6:
-        info.MaxMpiRate = struct.unpack(">H", data[4:6])[0]
     if len(data) >= 8:
-        info.MaxBusRate = struct.unpack(">H", data[6:8])[0]
+        info.MaxPduLength = struct.unpack(">H", data[6:8])[0]
+    if len(data) >= 10:
+        info.MaxConnections = struct.unpack(">H", data[8:10])[0]
+    if len(data) >= 14:
+        info.MaxMpiRate = struct.unpack(">I", data[10:14])[0]
+    if len(data) >= 18:
+        info.MaxBusRate = struct.unpack(">I", data[14:18])[0]
 
     return info
 
@@ -227,22 +231,24 @@ def parse_order_code_szl(szl: S7SZL) -> S7OrderCode:
 
 
 def parse_protection_szl(szl: S7SZL) -> S7Protection:
-    """Decode SZL 0x0232 (protection level) into an :class:`S7Protection`.
+    """Decode SZL 0x0232 index 0x0004 (protection level) into an :class:`S7Protection`.
 
-    Layout: five big-endian ``uint16`` fields.
+    Layout: LENTHDR and N_DR (2 bytes each), then the record: index (2) and five
+    big-endian ``uint16`` fields, as Snap7 decodes it. Not checked on hardware:
+    the S7-1200 and S7-1500 CPUs tried refuse SZL 0x0232.
     """
     protection = S7Protection()
     data = _szl_data(szl)
 
-    if len(data) >= 2:
-        protection.sch_schal = struct.unpack(">H", data[0:2])[0]
-    if len(data) >= 4:
-        protection.sch_par = struct.unpack(">H", data[2:4])[0]
-    if len(data) >= 6:
-        protection.sch_rel = struct.unpack(">H", data[4:6])[0]
     if len(data) >= 8:
-        protection.bart_sch = struct.unpack(">H", data[6:8])[0]
+        protection.sch_schal = struct.unpack(">H", data[6:8])[0]
     if len(data) >= 10:
-        protection.anl_sch = struct.unpack(">H", data[8:10])[0]
+        protection.sch_par = struct.unpack(">H", data[8:10])[0]
+    if len(data) >= 12:
+        protection.sch_rel = struct.unpack(">H", data[10:12])[0]
+    if len(data) >= 14:
+        protection.bart_sch = struct.unpack(">H", data[12:14])[0]
+    if len(data) >= 16:
+        protection.anl_sch = struct.unpack(">H", data[14:16])[0]
 
     return protection

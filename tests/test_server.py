@@ -859,6 +859,36 @@ class TestServerUserdataOperations(unittest.TestCase):
         self.assertEqual(result.V2, 9)
         self.assertEqual(result.V3, 2)
 
+    def test_parse_cp_info_real_s71500_record(self) -> None:
+        """SZL 0x0131 index 0x0001 as a CPU 1511-1 PN FW V2.9 sends it: LENTHDR 40, one record, all values zero."""
+        from snap7.szl import parse_cp_info_szl
+        from snap7.type import S7SZL
+
+        payload = bytes.fromhex("002800010001") + bytes(38)
+        szl = S7SZL()
+        szl.Header.LengthDR = len(payload)
+        for i, b in enumerate(payload):
+            szl.Data[i] = b
+
+        result = parse_cp_info_szl(szl)
+        self.assertEqual((0, 0, 0, 0), (result.MaxPduLength, result.MaxConnections, result.MaxMpiRate, result.MaxBusRate))
+
+    def test_parse_cp_info_offsets_and_rate_width(self) -> None:
+        """The record is index (2), PDU (2), connections (2), MPI rate (4), bus rate (4), as Snap7 decodes it."""
+        from snap7.szl import parse_cp_info_szl
+        from snap7.type import S7SZL
+
+        payload = bytes.fromhex("00280001000101e0002000000bb80016e360") + bytes(26)
+        szl = S7SZL()
+        szl.Header.LengthDR = len(payload)
+        for i, b in enumerate(payload):
+            szl.Data[i] = b
+
+        result = parse_cp_info_szl(szl)
+        self.assertEqual(
+            (480, 32, 3000, 1500000), (result.MaxPduLength, result.MaxConnections, result.MaxMpiRate, result.MaxBusRate)
+        )
+
     def test_parse_order_code_strips_trailing_space(self) -> None:
         """The structured MLFB field is space padded on real PLCs; the padding is not part of the order code."""
         from snap7.szl import parse_order_code_szl

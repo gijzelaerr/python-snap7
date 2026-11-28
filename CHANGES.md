@@ -24,6 +24,10 @@ Unreleased
 
 ### Bug fixes
 
+* `get_cp_info()` reads SZL 0x0131 index 0x0001 and `get_protection()` SZL 0x0232 index 0x0004, the records Snap7
+  reads, and both decode them after the SZL header and record index. `S7CpInfo.MaxMpiRate` and `MaxBusRate` are
+  32-bit, as in the record. Previously `get_cp_info()` failed with 0xD402 on an S7-1500 (CPU 1511-1 PN FW V2.9,
+  1512SP F-1 PN FW V4.1), and against any real PLC both decoders returned the SZL header as the values (#1010).
 * Getters raise `BufferTooShortError` when the buffer holds fewer bytes than the value needs from `byte_index`, with
   the setters' message (`2 bytes at index 0 do not fit in a buffer of 1 bytes`). Setters raise it too. It subclasses
   `ValueError`, `IndexError` and `struct.error`, so code that caught what a getter raised before still catches it.
