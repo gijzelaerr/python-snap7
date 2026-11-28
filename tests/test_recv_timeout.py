@@ -18,9 +18,10 @@ from snap7.error import S7TimeoutError
 from snap7.server import Server
 from snap7.type import Parameter, SrvArea
 
+from .conftest import get_free_tcp_port
+
 pytestmark = pytest.mark.client
 
-server_port = 1106
 REPLY_DELAY = 0.6  # seconds
 
 
@@ -61,18 +62,19 @@ class _DelayingProxy:
 
 
 @pytest.fixture(scope="module")
-def emulator() -> Generator[Server]:
+def emulator() -> Generator[int]:
+    port = get_free_tcp_port()
     server = Server()
     server.register_area(SrvArea.DB, 1, bytearray(range(16)))
-    server.start(tcp_port=server_port)
-    yield server
+    server.start(tcp_port=port)
+    yield port
     server.stop()
     server.destroy()
 
 
 @pytest.fixture
-def proxy(emulator: Server) -> Generator[_DelayingProxy]:
-    p = _DelayingProxy(server_port)
+def proxy(emulator: int) -> Generator[_DelayingProxy]:
+    p = _DelayingProxy(emulator)
     yield p
     p.close()
 
