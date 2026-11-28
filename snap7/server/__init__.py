@@ -1955,7 +1955,9 @@ class Server:
             max_mpi = 12
             max_bus = 12
 
-            return struct.pack(">HHHH", max_pdu, max_connections, max_mpi, max_bus)
+            # LENTHDR, N_DR, then one 40-byte record: index 0x0001, the four values, zero padding.
+            record = struct.pack(">HHHII", 0x0001, max_pdu, max_connections, max_mpi, max_bus).ljust(40, b"\x00")
+            return struct.pack(">HH", len(record), 1) + record
 
         # SZL 0x0232: Protection level (S7Protection)
         elif szl_id == 0x0232:
@@ -1965,7 +1967,8 @@ class Server:
             # sch_rel: protection level during download
             # bart_sch: startup protection level
             # anl_sch: factory setting protection
-            return struct.pack(">HHHHH", 1, 0, 0, 0, 0)  # No protection
+            record = struct.pack(">HHHHHH", 0x0004, 1, 0, 0, 0, 0)  # index 0x0004, no protection
+            return struct.pack(">HH", len(record), 1) + record
 
         # SZL 0x0424: current operating mode transition (get_cpu_state)
         # Record layout: ereig(2) + ae(1) + bzu-id(1) + res(4) + anlinfo1..4(4) + time(8) = 20 bytes.

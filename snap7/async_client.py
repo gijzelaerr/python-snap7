@@ -1442,7 +1442,7 @@ class AsyncClient(ClientMixin):
         """Get communication processor info (SZL 0x0131)."""
         if not self.get_connected():
             raise S7ConnectionError("Not connected to PLC")
-        return parse_cp_info_szl(await self.read_szl(0x0131, 0))
+        return parse_cp_info_szl(await self.read_szl(0x0131, 0x0001))
 
     async def get_order_code(self) -> S7OrderCode:
         """Get module order code and firmware version (SZL 0x0011)."""
@@ -1454,7 +1454,7 @@ class AsyncClient(ClientMixin):
         """Get protection settings (SZL 0x0232)."""
         if not self.get_connected():
             raise S7ConnectionError("Not connected to PLC")
-        return parse_protection_szl(await self.read_szl(0x0232, 0))
+        return parse_protection_szl(await self.read_szl(0x0232, 0x0004))
 
     # ---------------------------------------------------------------
     # Force I/O

@@ -368,8 +368,8 @@ class S7CpInfo(Structure):
     _fields_ = [
         ("MaxPduLength", c_uint16),
         ("MaxConnections", c_uint16),
-        ("MaxMpiRate", c_uint16),
-        ("MaxBusRate", c_uint16),
+        ("MaxMpiRate", c_uint32),
+        ("MaxBusRate", c_uint32),
     ]
 
     def __str__(self) -> str:

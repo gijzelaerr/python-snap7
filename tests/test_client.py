@@ -776,6 +776,16 @@ class TestClient(unittest.TestCase):
         self.assertEqual(12, result.MaxMpiRate)
         self.assertEqual(12, result.MaxBusRate)
 
+    def test_get_cp_info_and_protection_read_snap7_szl_indexes(self) -> None:
+        # Snap7 reads SZL 0x0131 index 0x0001 and 0x0232 index 0x0004; an S7-1500 refuses index 0
+        # of 0x0131 with 0xD402 and answers 0x0001.
+        from unittest.mock import call, patch
+
+        with patch.object(self.client, "read_szl", wraps=self.client.read_szl) as spy:
+            self.client.get_cp_info()
+            self.client.get_protection()
+        self.assertEqual([call(0x0131, 0x0001), call(0x0232, 0x0004)], spy.call_args_list)
+
     def test_get_exec_time(self) -> None:
         # Cli_GetExecTime
         response = self.client.get_exec_time()
