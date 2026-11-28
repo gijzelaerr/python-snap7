@@ -265,9 +265,20 @@ class ClientMixin:
         if param == Parameter.PDURequest:
             self.pdu_length = value
 
+        if param == Parameter.RecvTimeout:
+            if value <= 0:
+                raise ValueError(f"RecvTimeout must be a positive number of milliseconds, got {value}")
+            connection = getattr(self, "connection", None)
+            if connection is not None:
+                connection.set_receive_timeout(value / 1000)
+
         self._params[param] = value
         logger.debug(f"Set param {param}={value}")
         return 0
+
+    def _receive_timeout(self) -> float:
+        """How long to wait for a reply, in seconds: ``Parameter.RecvTimeout``."""
+        return int(self._params[Parameter.RecvTimeout]) / 1000
 
     def _max_read_size(self) -> int:
         """Maximum payload bytes for a single read request.

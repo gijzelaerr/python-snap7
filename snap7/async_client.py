@@ -96,6 +96,10 @@ class AsyncISOTCPConnection:
         self._subnet_id: int = 0
         self._routing_tsap: int = 0
 
+    def set_receive_timeout(self, timeout: float) -> None:
+        """Set how long a receive waits for data, in seconds, from now on."""
+        self.timeout = timeout
+
     def set_routing(self, subnet_id: int, dest_rack: int, dest_slot: int) -> None:
         """Configure S7 routing parameters for multi-subnet access (experimental)."""
         self._routing = True
@@ -389,7 +393,7 @@ class AsyncClient(ClientMixin):
         self._params = {
             Parameter.RemotePort: 102,
             Parameter.SendTimeout: 10,
-            Parameter.RecvTimeout: 3000,
+            Parameter.RecvTimeout: 5000,
             Parameter.SrcRef: 256,
             Parameter.DstRef: 0,
             Parameter.SrcTSap: 256,
@@ -477,6 +481,7 @@ class AsyncClient(ClientMixin):
             )
 
             await self.connection.connect()
+            self.connection.set_receive_timeout(self._receive_timeout())
 
             await self._setup_communication()
 

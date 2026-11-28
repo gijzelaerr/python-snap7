@@ -176,7 +176,7 @@ class Client(ClientMixin):
             Parameter.RemotePort: 102,
             Parameter.PingTimeout: 750,
             Parameter.SendTimeout: 10,
-            Parameter.RecvTimeout: 3000,
+            Parameter.RecvTimeout: 5000,
             Parameter.SrcRef: 256,
             Parameter.DstRef: 0,
             Parameter.SrcTSap: 256,
@@ -370,6 +370,7 @@ class Client(ClientMixin):
                         host=self.host, port=self.port, local_tsap=self.local_tsap, remote_tsap=self.remote_tsap
                     )
                     self.connection.connect()
+                    self.connection.set_receive_timeout(self._receive_timeout())
 
                     # Re-create protocol to reset sequence counters
                     self.protocol = S7Protocol()
@@ -501,6 +502,7 @@ class Client(ClientMixin):
             )
 
             self.connection.connect()
+            self.connection.set_receive_timeout(self._receive_timeout())
 
             # Setup communication and negotiate PDU length
             self._setup_communication()

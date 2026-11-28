@@ -24,6 +24,11 @@ Unreleased
 
 ### Bug fixes
 
+* `set_param(Parameter.RecvTimeout, ms)` sets how long `Client` and `AsyncClient` wait for a reply, before or after
+  connecting, and after an automatic reconnect. Previously the value was stored but never used: every reply wait was
+  5 seconds, while `get_param()` reported 3000. The default is now 5000 ms, the wait the clients already used, so a
+  client that never sets it behaves as before. A value of 0 or less raises `ValueError`. `connect_routed()` still waits
+  its `timeout` argument until `RecvTimeout` is set after connecting (#1011).
 * `get_cp_info()` reads SZL 0x0131 index 0x0001 and `get_protection()` SZL 0x0232 index 0x0004, the records Snap7
   reads, and both decode them after the SZL header and record index. `S7CpInfo.MaxMpiRate` and `MaxBusRate` are
   32-bit, as in the record. Previously `get_cp_info()` failed with 0xD402 on an S7-1500 (CPU 1511-1 PN FW V2.9,
