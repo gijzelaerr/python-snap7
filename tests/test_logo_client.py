@@ -77,7 +77,7 @@ class TestLogoClient(unittest.TestCase):
             (Parameter.RemotePort, tcpport),
             (Parameter.PingTimeout, 750),
             (Parameter.SendTimeout, 10),
-            (Parameter.RecvTimeout, 3000),
+            (Parameter.RecvTimeout, 5000),
             (Parameter.SrcRef, 256),
             (Parameter.DstRef, 0),
             (Parameter.SrcTSap, 4096),

@@ -24,6 +24,11 @@ Unreleased
 
 ### Bug fixes
 
+* `set_param(Parameter.RecvTimeout, ms)` sets how long `Client` and `AsyncClient` wait for a reply, before or after
+  connecting, and after an automatic reconnect. Previously the value was stored but never used: every reply wait was
+  5 seconds, while `get_param()` reported 3000. The default is now 5000 ms, the wait the clients already used, so a
+  client that never sets it behaves as before. A value of 0 or less raises `ValueError`. `connect_routed()` still waits
+  its `timeout` argument until `RecvTimeout` is set after connecting (#1011).
 * Getters raise `BufferTooShortError` when the buffer holds fewer bytes than the value needs from `byte_index`, with
   the setters' message (`2 bytes at index 0 do not fit in a buffer of 1 bytes`). Setters raise it too. It subclasses
   `ValueError`, `IndexError` and `struct.error`, so code that caught what a getter raised before still catches it.

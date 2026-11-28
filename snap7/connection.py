@@ -109,6 +109,12 @@ class ISOTCPConnection:
         self._subnet_id: int = 0
         self._routing_tsap: int = 0
 
+    def set_receive_timeout(self, timeout: float) -> None:
+        """Set how long a receive waits for data, in seconds, from now on."""
+        self.timeout = timeout
+        if self.socket is not None:
+            self.socket.settimeout(timeout)
+
     def set_routing(self, subnet_id: int, dest_rack: int, dest_slot: int) -> None:
         """Configure S7 routing parameters for multi-subnet access.
 
