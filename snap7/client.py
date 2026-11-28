@@ -1815,10 +1815,14 @@ class Client(ClientMixin):
         return 0
 
     def get_cp_info(self) -> S7CpInfo:
-        """Get communication processor info (SZL 0x0131)."""
+        """Get communication processor info (SZL 0x0131, index 0x0001).
+
+        Index 0x0001 is the communication-capability record that Snap7 reads. An
+        S7-1500 (FW V2.9 and V4.1) refuses index 0 with 0xD402 and answers 0x0001.
+        """
         if not self.get_connected():
             raise S7ConnectionError("Not connected to PLC")
-        return parse_cp_info_szl(self.read_szl(0x0131, 0))
+        return parse_cp_info_szl(self.read_szl(0x0131, 0x0001))
 
     def get_order_code(self) -> S7OrderCode:
         """Get module order code and firmware version (SZL 0x0011)."""
@@ -1827,10 +1831,10 @@ class Client(ClientMixin):
         return parse_order_code_szl(self.read_szl(0x0011, 0))
 
     def get_protection(self) -> S7Protection:
-        """Get protection settings (SZL 0x0232)."""
+        """Get protection settings (SZL 0x0232, index 0x0004), the record Snap7 reads."""
         if not self.get_connected():
             raise S7ConnectionError("Not connected to PLC")
-        return parse_protection_szl(self.read_szl(0x0232, 0))
+        return parse_protection_szl(self.read_szl(0x0232, 0x0004))
 
     # ---------------------------------------------------------------
     # Force I/O
