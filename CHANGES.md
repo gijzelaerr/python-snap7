@@ -12,7 +12,7 @@ Unreleased
   (`errCliPartialDataRead`) (#1014).
 * The callback from `set_as_callback()` is now called with the native Snap7 operation code and 0 each time an `as_*`
   method succeeds. Since 3.0.0 it was stored but never called. It runs before the method returns, and not when the method
-  raises (#PRNUM).
+  raises (#1015).
 
 3.7.0
 -----
