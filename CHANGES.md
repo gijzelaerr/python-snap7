@@ -1,6 +1,16 @@
 CHANGES
 ========
 
+Unreleased
+----------
+
+### Bug fixes
+
+* `as_upload()`, `as_full_upload()` and `as_list_blocks_of_type()` now contact the PLC. Since 3.0.0 they returned 0
+  without doing anything. Like the other `as_*` methods they finish before they return. If the result does not fit in
+  the buffer, `as_upload()` and `as_list_blocks_of_type()` store what fits and raise `S7Error` with code `0x02100000`
+  (`errCliPartialDataRead`) (#1014).
+
 3.7.0
 -----
 

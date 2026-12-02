@@ -19,6 +19,7 @@ from ctypes import (
     c_int,
     Array,
     memmove,
+    sizeof,
 )
 
 from .connection import ISOTCPConnection
@@ -53,6 +54,9 @@ from .type import (
 _VALID_AREA_VALUES: frozenset[int] = frozenset(a.value for a in Area)
 
 logger = logging.getLogger(__name__)
+
+# Native Snap7 code for a reply that does not fit in the caller's buffer (errCliPartialDataRead).
+_PARTIAL_DATA_READ = 0x02100000
 
 # Old private names; ha-s7 releases up to 0.1.4 import these from here.
 _decode_tag = decode_tag
@@ -2604,17 +2608,38 @@ class Client(ClientMixin):
         return 0
 
     def as_full_upload(self, block_type: Block, block_num: int) -> int:
-        """Async full upload of block."""
-        # This operation is not supported - leave _async_pending = False
-        # so wait_as_completion will raise RuntimeError
+        """Async full upload of block.
+
+        The method has no buffer argument, so the uploaded block is discarded.
+        Use :meth:`full_upload` to get the data.
+        """
         self._async_pending = False
+        self.full_upload(block_type, block_num)
+        self._async_pending = True
         return 0
 
     def as_list_blocks_of_type(self, block_type: Block, data: CDataArrayType, count: int) -> int:
-        """Async list blocks of type."""
-        # This operation is not supported - leave _async_pending = False
-        # so wait_as_completion will raise RuntimeError
+        """Async list blocks of type.
+
+        Args:
+            block_type: Type of blocks to list
+            data: Array of ``c_uint16`` that receives the block numbers
+            count: Maximum number of block numbers to store in ``data``
+
+        Returns:
+            0 on success
+
+        Raises:
+            S7Error: If not all block numbers fit. ``data`` then holds the first ones.
+        """
         self._async_pending = False
+        capacity = max(0, min(count, sizeof(data) // 2))
+        block_numbers = self.list_blocks_of_type(block_type, capacity + 1)
+        stored = block_numbers[:capacity]
+        memmove(data, struct.pack(f"={len(stored)}H", *stored), len(stored) * 2)
+        if len(block_numbers) > capacity:
+            raise S7Error(f"Block list is larger than the buffer ({capacity} entries)", _PARTIAL_DATA_READ)
+        self._async_pending = True
         return 0
 
     def as_mb_read(self, start: int, size: int, data: CDataArrayType) -> int:
@@ -2673,10 +2698,27 @@ class Client(ClientMixin):
         return 0
 
     def as_upload(self, block_num: int, data: CDataArrayType, size: int) -> int:
-        """Async upload block."""
-        # This operation is not supported - leave _async_pending = False
-        # so wait_as_completion will raise RuntimeError
+        """Async upload of a DB.
+
+        Args:
+            block_num: Number of the DB to upload
+            data: Buffer that receives the block data
+            size: Maximum number of bytes to store in ``data``
+
+        Returns:
+            0 on success
+
+        Raises:
+            S7Error: If the block does not fit. ``data`` then holds its first bytes.
+        """
         self._async_pending = False
+        result = self.upload(block_num)
+        capacity = max(0, min(size, sizeof(data)))
+        stored = bytes(result[:capacity])
+        memmove(data, stored, len(stored))
+        if len(result) > capacity:
+            raise S7Error(f"DB{block_num} ({len(result)} bytes) is larger than the buffer ({capacity} bytes)", _PARTIAL_DATA_READ)
+        self._async_pending = True
         return 0
 
     def as_write_area(self, area: Area, db_number: int, start: int, size: int, wordlen: WordLen, data: CDataArrayType) -> int:
