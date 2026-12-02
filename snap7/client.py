@@ -13,7 +13,9 @@ import threading
 import time
 from collections.abc import Sequence
 from contextvars import ContextVar
-from typing import List, Any, Optional, Tuple, Union, Callable, cast
+from enum import IntEnum
+from functools import wraps
+from typing import List, Any, Optional, Tuple, Union, Callable, cast, ParamSpec
 from datetime import datetime
 from ctypes import (
     c_int,
@@ -57,6 +59,47 @@ logger = logging.getLogger(__name__)
 
 # Native Snap7 code for a reply that does not fit in the caller's buffer (errCliPartialDataRead).
 _PARTIAL_DATA_READ = 0x02100000
+
+
+class _AsyncOp(IntEnum):
+    """Operation codes that native Snap7 passes to the async callback (``s7op*`` in ``s7_micro_client.h``)."""
+
+    READ_AREA = 1
+    WRITE_AREA = 2
+    DB_GET = 5
+    UPLOAD = 6
+    DOWNLOAD = 7
+    LIST_BLOCKS_OF_TYPE = 11
+    READ_SZL_LIST = 12
+    READ_SZL = 13
+    COPY_RAM_TO_ROM = 22
+    COMPRESS = 23
+    DB_FILL = 28
+
+
+_P = ParamSpec("_P")
+
+
+def _async_job(op_code: _AsyncOp) -> Callable[[Callable[_P, int]], Callable[_P, int]]:
+    """Call the callback from ``Client.set_as_callback`` after the wrapped ``as_*`` method succeeded."""
+
+    def decorator(func: Callable[_P, int]) -> Callable[_P, int]:
+        @wraps(func)
+        def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> int:
+            result = func(*args, **kwargs)
+            callback = cast("Client", args[0])._async_callback
+            if callback is not None:
+                try:
+                    callback(int(op_code), result)
+                except Exception:
+                    # The operation itself succeeded, so a failing callback must not make it look failed.
+                    logger.exception("Async callback failed")
+            return result
+
+        return wrapper
+
+    return decorator
+
 
 # Old private names; ha-s7 releases up to 0.1.4 import these from here.
 _decode_tag = decode_tag
@@ -194,6 +237,7 @@ class Client(ClientMixin):
         self.max_parallel: int = 1
 
         # Async operation state
+        self._async_callback: Optional[Callable[[int, int], None]] = None
         self._async_pending = False
         self._async_result: Optional[bytearray] = None
         self._async_error: Optional[int] = None
@@ -2518,6 +2562,7 @@ class Client(ClientMixin):
 
     # Async methods
 
+    @_async_job(_AsyncOp.READ_AREA)
     def as_ab_read(self, start: int, size: int, data: CDataArrayType) -> int:
         """Async read from process output area."""
         result = self.ab_read(start, size)
@@ -2526,24 +2571,28 @@ class Client(ClientMixin):
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.WRITE_AREA)
     def as_ab_write(self, start: int, data: bytearray) -> int:
         """Async write to process output area."""
         self.ab_write(start, data)
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.COMPRESS)
     def as_compress(self, timeout: int) -> int:
         """Async compress PLC memory."""
         self.compress(timeout)
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.COPY_RAM_TO_ROM)
     def as_copy_ram_to_rom(self, timeout: int = 0) -> int:
         """Async copy RAM to ROM."""
         self.copy_ram_to_rom(timeout)
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.READ_AREA)
     def as_ct_read(self, start: int, size: int, data: CDataArrayType) -> int:
         """Async read from counter area."""
         result = self.ct_read(start, size)
@@ -2552,18 +2601,21 @@ class Client(ClientMixin):
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.WRITE_AREA)
     def as_ct_write(self, start: int, size: int, data: bytearray) -> int:
         """Async write to counter area."""
         self.ct_write(start, size, data)
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.DB_FILL)
     def as_db_fill(self, db_number: int, filler: int) -> int:
         """Async fill DB."""
         self.db_fill(db_number, filler)
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.DB_GET)
     def as_db_get(self, db_number: int, data: CDataArrayType, size: int) -> int:
         """Async get entire DB."""
         result = self.db_get(db_number)
@@ -2572,6 +2624,7 @@ class Client(ClientMixin):
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.READ_AREA)
     def as_db_read(self, db_number: int, start: int, size: int, data: CDataArrayType) -> int:
         """Async read from DB."""
         result = self.db_read(db_number, start, size)
@@ -2580,6 +2633,7 @@ class Client(ClientMixin):
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.WRITE_AREA)
     def as_db_write(self, db_number: int, start: int, size: int, data: CDataArrayType) -> int:
         """Async write to DB."""
         write_data = bytearray(data)[:size]
@@ -2587,12 +2641,14 @@ class Client(ClientMixin):
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.DOWNLOAD)
     def as_download(self, data: bytearray, block_num: int = -1) -> int:
         """Async download block."""
         self.download(data, block_num)
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.READ_AREA)
     def as_eb_read(self, start: int, size: int, data: CDataArrayType) -> int:
         """Async read from input area."""
         result = self.eb_read(start, size)
@@ -2601,12 +2657,14 @@ class Client(ClientMixin):
         self._async_pending = False
         return 0
 
+    @_async_job(_AsyncOp.WRITE_AREA)
     def as_eb_write(self, start: int, size: int, data: bytearray) -> int:
         """Async write to input area."""
         self.eb_write(start, size, data)
         self._async_pending = False
         return 0
 
+    @_async_job(_AsyncOp.UPLOAD)
     def as_full_upload(self, block_type: Block, block_num: int) -> int:
         """Async full upload of block.
 
@@ -2618,6 +2676,7 @@ class Client(ClientMixin):
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.LIST_BLOCKS_OF_TYPE)
     def as_list_blocks_of_type(self, block_type: Block, data: CDataArrayType, count: int) -> int:
         """Async list blocks of type.
 
@@ -2642,6 +2701,7 @@ class Client(ClientMixin):
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.READ_AREA)
     def as_mb_read(self, start: int, size: int, data: CDataArrayType) -> int:
         """Async read from marker area."""
         result = self.mb_read(start, size)
@@ -2650,12 +2710,14 @@ class Client(ClientMixin):
         self._async_pending = False
         return 0
 
+    @_async_job(_AsyncOp.WRITE_AREA)
     def as_mb_write(self, start: int, size: int, data: bytearray) -> int:
         """Async write to marker area."""
         self.mb_write(start, size, data)
         self._async_pending = False
         return 0
 
+    @_async_job(_AsyncOp.READ_AREA)
     def as_read_area(self, area: Area, db_number: int, start: int, size: int, wordlen: WordLen, data: CDataArrayType) -> int:
         """Async read from memory area."""
         result = self.read_area(area, db_number, start, size)
@@ -2664,6 +2726,7 @@ class Client(ClientMixin):
         self._async_pending = True  # Mark operation as pending for wait_as_completion
         return 0
 
+    @_async_job(_AsyncOp.READ_SZL)
     def as_read_szl(self, ssl_id: int, index: int, szl: S7SZL, size: int) -> int:
         """Async read SZL."""
         result = self.read_szl(ssl_id, index)
@@ -2673,6 +2736,7 @@ class Client(ClientMixin):
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.READ_SZL_LIST)
     def as_read_szl_list(self, szl_list: S7SZLList, items_count: int) -> int:
         """Async read SZL list."""
         data = self.read_szl_list()
@@ -2683,6 +2747,7 @@ class Client(ClientMixin):
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.READ_AREA)
     def as_tm_read(self, start: int, size: int, data: CDataArrayType) -> int:
         """Async read from timer area."""
         result = self.tm_read(start, size)
@@ -2691,12 +2756,14 @@ class Client(ClientMixin):
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.WRITE_AREA)
     def as_tm_write(self, start: int, size: int, data: bytearray) -> int:
         """Async write to timer area."""
         self.tm_write(start, size, data)
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.UPLOAD)
     def as_upload(self, block_num: int, data: CDataArrayType, size: int) -> int:
         """Async upload of a DB.
 
@@ -2721,6 +2788,7 @@ class Client(ClientMixin):
         self._async_pending = True
         return 0
 
+    @_async_job(_AsyncOp.WRITE_AREA)
     def as_write_area(self, area: Area, db_number: int, start: int, size: int, wordlen: WordLen, data: CDataArrayType) -> int:
         """Async write to memory area."""
         write_data = bytearray(data)[:size]
@@ -2752,7 +2820,19 @@ class Client(ClientMixin):
         return 0
 
     def set_as_callback(self, callback: Callable[[int, int], None]) -> int:
-        """Set async callback."""
+        """Set the callback that is called when an ``as_*`` method has completed.
+
+        The callback runs in the calling thread, before the ``as_*`` method returns.
+        It is not called when the method raises. An exception in the callback is
+        logged and not raised.
+
+        Args:
+            callback: Called with the operation code of native Snap7 (for example 1
+                for an area read and 2 for an area write) and the result, which is 0.
+
+        Returns:
+            0 on success
+        """
         self._async_callback = callback
         return 0
 

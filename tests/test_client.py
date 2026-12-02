@@ -1039,10 +1039,31 @@ class TestClient(unittest.TestCase):
         self.assertEqual(expected_list[2], self.client.tm_read(0, 2))
 
     def test_set_as_callback(self) -> None:
-        def event_call_back(op_code: int, op_result: int) -> None:
-            logging.info(f"callback event: {op_code} op_result: {op_result}")
+        events: list[Tuple[int, int]] = []
+        data = (c_uint8 * 4)()
+        self.client.as_db_read(1, 0, 4, data)  # no callback set
+        self.assertEqual(0, self.client.set_as_callback(lambda op_code, op_result: events.append((op_code, op_result))))
+        self.client.as_db_read(1, 0, 4, data)
+        self.client.as_db_write(1, 0, 4, data)
+        self.client.as_mb_read(0, 1, data)
+        self.client.as_full_upload(Block.DB, 1)
+        self.client.as_list_blocks_of_type(Block.DB, (c_uint16 * 10)(), 10)
+        self.client.db_read(1, 0, 4)  # not an as_* method
+        # Operation codes of native Snap7: ReadArea, WriteArea, ReadArea, Upload, ListBlocksOfType.
+        self.assertEqual(events, [(1, 0), (2, 0), (1, 0), (6, 0), (11, 0)])
 
-        self.client.set_as_callback(event_call_back)
+    def test_set_as_callback_not_called_on_error(self) -> None:
+        callback = MagicMock()
+        self.client.set_as_callback(callback)
+        with self.assertRaises(S7Error):
+            self.client.as_upload(1, (c_uint8 * 2)(), 2)
+        callback.assert_not_called()
+
+    def test_set_as_callback_exception_is_logged(self) -> None:
+        self.client.set_as_callback(MagicMock(side_effect=ValueError("boom")))
+        with self.assertLogs("snap7.client", level="ERROR"):
+            self.assertEqual(0, self.client.as_db_read(1, 0, 4, (c_uint8 * 4)()))
+        self.assertEqual(0, self.client.wait_as_completion(500))
 
     def test_context_manager(self) -> None:
         """Test client as context manager."""
