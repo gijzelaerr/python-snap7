@@ -10,6 +10,9 @@ Unreleased
   without doing anything. Like the other `as_*` methods they finish before they return. If the result does not fit in
   the buffer, `as_upload()` and `as_list_blocks_of_type()` store what fits and raise `S7Error` with code `0x02100000`
   (`errCliPartialDataRead`) (#1014).
+* The callback from `set_as_callback()` is now called with the native Snap7 operation code and 0 each time an `as_*`
+  method succeeds. Since 3.0.0 it was stored but never called. It runs before the method returns, and not when the method
+  raises (#1015).
 
 3.7.0
 -----
