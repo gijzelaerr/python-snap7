@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from typing import cast as typing_cast
 
 from snap7.util import get_real, get_int, set_int
-from snap7.error import check_error, S7ProtocolError, S7StalePacketError, S7PacketLostError
+from snap7.error import check_error, S7Error, S7ProtocolError, S7StalePacketError, S7PacketLostError
 from snap7.s7protocol import S7Protocol
 from snap7.server import Server
 from snap7.client import Client
@@ -206,13 +206,25 @@ class TestClient(unittest.TestCase):
         # The uploaded data should contain what we wrote
         self.assertEqual(result[0:4], test_data)
 
-    @unittest.skip("Async upload not fully implemented")
     def test_as_upload(self) -> None:
-        """Test async upload (not fully implemented)."""
+        self.client.db_write(db_number, 0, bytearray([0x11, 0x22, 0x33, 0x44]))
+        expected = self.client.upload(db_number)
         _buffer = typing_cast(Array[c_int32], buffer_type())
-        size = sizeof(_buffer)
-        self.client.as_upload(1, _buffer, size)
-        self.assertRaises(RuntimeError, self.client.wait_as_completion, 500)
+        self.assertEqual(0, self.client.as_upload(db_number, _buffer, sizeof(_buffer)))
+        self.assertEqual(0, self.client.wait_as_completion(500))
+        self.assertEqual(bytes(_buffer)[: len(expected)], bytes(expected))
+
+    def test_as_upload_small_buffer(self) -> None:
+        self.client.db_write(db_number, 0, bytearray([0x11, 0x22, 0x33, 0x44]))
+        # The second size is larger than the buffer itself: nothing may be written past its end.
+        for size in (2, 600):
+            backing = (c_uint8 * 8)(*[0xEE] * 8)
+            data = (c_uint8 * 2).from_buffer(backing)
+            with self.assertRaises(S7Error) as caught:
+                self.client.as_upload(db_number, data, size)
+            self.assertEqual(caught.exception.error_code, 0x02100000)
+            self.assertEqual(list(backing), [0x11, 0x22] + [0xEE] * 6)
+            self.assertRaises(RuntimeError, self.client.wait_as_completion, 500)
 
     def test_download(self) -> None:
         """Test downloading a block to PLC using real S7 protocol."""
@@ -664,13 +676,31 @@ class TestClient(unittest.TestCase):
 
     def test_as_full_upload(self) -> None:
         # Cli_AsFullUpload
-        self.client.as_full_upload(Block.DB, 1)
-        self.assertRaises(RuntimeError, self.client.wait_as_completion, 500)
+        with patch.object(self.client, "full_upload", wraps=self.client.full_upload) as full_upload:
+            self.assertEqual(0, self.client.as_full_upload(Block.DB, 1))
+        full_upload.assert_called_once_with(Block.DB, 1)
+        self.assertEqual(0, self.client.wait_as_completion(500))
 
     def test_as_list_blocks_of_type(self) -> None:
-        data = typing_cast(Array[c_int], (c_uint16 * 10)())
-        self.client.as_list_blocks_of_type(Block.DB, data, 0)
-        self.assertRaises(RuntimeError, self.client.wait_as_completion, 500)
+        expected = self.client.list_blocks_of_type(Block.DB, 10)
+        self.assertIn(1, expected)
+        data = (c_uint16 * 10)()
+        self.assertEqual(0, self.client.as_list_blocks_of_type(Block.DB, data, 10))
+        self.assertEqual(0, self.client.wait_as_completion(500))
+        self.assertEqual(list(data)[: len(expected)], expected)
+
+    def test_as_list_blocks_of_type_small_buffer(self) -> None:
+        expected = self.client.list_blocks_of_type(Block.DB, 10)
+        self.assertGreater(len(expected), 1)
+        # The second count is larger than the buffer itself: nothing may be written past its end.
+        for count in (1, 10):
+            backing = (c_uint16 * 4)(*[0xEEEE] * 4)
+            data = (c_uint16 * 1).from_buffer(backing)
+            with self.assertRaises(S7Error) as caught:
+                self.client.as_list_blocks_of_type(Block.DB, data, count)
+            self.assertEqual(caught.exception.error_code, 0x02100000)
+            self.assertEqual(list(backing), [expected[0]] + [0xEEEE] * 3)
+            self.assertRaises(RuntimeError, self.client.wait_as_completion, 500)
 
     def test_as_mb_read(self) -> None:
         # Cli_AsMBRead
