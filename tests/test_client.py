@@ -194,6 +194,36 @@ class TestClient(unittest.TestCase):
         self.assertEqual(result_values[1], test_values[1])
         self.assertEqual(result_values[2], test_values[2])
 
+    def test_read_multi_vars_ctypes_uses_word_len(self) -> None:
+        """Amount counts elements of the item's WordLen, as in native Cli_ReadMultiVars."""
+        db = 1
+        payload = bytearray(range(1, 25))
+        self.client.db_write(db, 100, payload)
+
+        # (WordLen, Start, Amount, expected bytes)
+        specs = [
+            (WordLen.Word, 100, 2, payload[0:4]),
+            (WordLen.DWord, 104, 2, payload[4:12]),
+            (WordLen.Real, 112, 2, payload[12:20]),
+            (WordLen.Byte, 120, 4, payload[20:24]),
+        ]
+        data_items = (S7DataItem * len(specs))()
+        buffers = []
+        for di, (word_len, start, amount, expected) in zip(data_items, specs):
+            di.Area = c_int32(Area.DB.value)
+            di.WordLen = c_int32(word_len.value)
+            di.DBNumber = c_int32(db)
+            di.Start = c_int32(start)
+            di.Amount = c_int32(amount)
+            buffer = create_string_buffer(len(expected))
+            buffers.append(buffer)
+            di.pData = cast(pointer(buffer), POINTER(c_uint8))
+
+        result, data_items = self.client.read_multi_vars(data_items)
+        self.assertEqual(0, result)
+        for di, (_, _, _, expected) in zip(data_items, specs):
+            self.assertEqual(bytes(expected), bytes(di.pData[: len(expected)]))
+
     def test_upload(self) -> None:
         """Test uploading a block from PLC using real S7 protocol."""
         # Write some data to DB1 first

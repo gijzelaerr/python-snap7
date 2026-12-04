@@ -1066,34 +1066,49 @@ class Client(ClientMixin):
         Args:
             items: List of item specifications (dicts with ``area``, ``start``,
                 ``size``, and optionally ``db_number``) **or** a ctypes
-                ``Array[S7DataItem]``.
+                ``Array[S7DataItem]``. As in native Snap7, an ``S7DataItem``
+                is read with its ``WordLen``: ``Start`` is a bit address for
+                ``WordLen.Bit`` and ``Amount`` counts elements of that word
+                length, so ``pData`` must hold ``Amount`` elements.
 
         Returns:
             Tuple of (result_code, data) where *data* is either the updated
             ctypes array or a list of bytearrays in the original item order.
 
         Raises:
-            ValueError: If a ctypes array holds more than MAX_VARS items, or an
-                item's range does not fit the 24-bit S7 address field (checked
-                for every item before any request is sent).
+            ValueError: If a ctypes array holds more than MAX_VARS items, an
+                ``S7DataItem`` has an invalid ``WordLen`` or a negative
+                ``Amount``, or an item's range does not fit the 24-bit S7
+                address field (checked for every item before any request is
+                sent).
         """
         if not items:
             return (0, items)
 
-        # Handle S7DataItem array (ctypes) -- unchanged legacy path
+        # Handle S7DataItem array (ctypes) -- legacy path, one read_area per item.
+        # As in native Snap7, each item's WordLen sets the unit of Start and
+        # Amount: a bit address for WordLen.Bit, element counts otherwise.
         if hasattr(items, "_type_") and hasattr(items[0], "Area"):
             if len(items) > self.MAX_VARS:
                 raise ValueError(f"Too many items: {len(items)} exceeds MAX_VARS ({self.MAX_VARS})")
             s7_items = cast("Array[S7DataItem]", items)
-            # Reject every out-of-range item before the first read is sent.
+            # Reject every invalid or out-of-range item before the first read is sent.
+            word_lens: list[WordLen] = []
             for s7_item in s7_items:
-                self._check_item_range(Area(s7_item.Area), s7_item.Start, s7_item.Amount)
-            for s7_item in s7_items:
+                try:
+                    word_len = WordLen(s7_item.WordLen)
+                except ValueError:
+                    raise ValueError(f"Invalid item word length: {s7_item.WordLen}") from None
+                if s7_item.Amount < 0:
+                    raise ValueError("Item amount must be non-negative")
+                self._check_item_range(Area(s7_item.Area), s7_item.Start, s7_item.Amount, word_len)
+                word_lens.append(word_len)
+            for s7_item, word_len in zip(s7_items, word_lens):
                 area = Area(s7_item.Area)
                 db_number = s7_item.DBNumber
                 start = s7_item.Start
                 size = s7_item.Amount
-                data = self.read_area(area, db_number, start, size)
+                data = self.read_area(area, db_number, start, size, word_len)
                 if s7_item.pData:
                     for i, b in enumerate(data):
                         s7_item.pData[i] = b

@@ -19,6 +19,11 @@ Unreleased
   covers `read_area()`, `write_area()`, the `db_*`, `mb_*`, `eb_*`, `ab_*`, `ct_*` and `tm_*` helpers,
   `read_multi_vars()` and `write_multi_vars()` on `Client` and `AsyncClient`; a chunked transfer or multi-variable
   call is checked as a whole, so no part of it is sent (#1017).
+* `Client.read_multi_vars()` now reads each ctypes `S7DataItem` with its `WordLen`, as native Snap7 does: `Start` is
+  a bit address for `WordLen.Bit`, and `Amount` counts elements of the word length, so a `WordLen.Word` item with
+  `Amount` 2 fills four bytes of `pData`. Before, every item was read as `Amount` bytes from byte `Start`, and the
+  24-bit address check followed that byte rule. An item with an invalid `WordLen` or a negative `Amount` now raises
+  `ValueError` before anything is sent, as in `write_multi_vars()`.
 
 ### Tests
 
