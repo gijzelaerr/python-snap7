@@ -18,7 +18,7 @@ Unreleased
   16777215 (0xFFFFFF). Before, the top bits were dropped and the request read or wrote a different address. This
   covers `read_area()`, `write_area()`, the `db_*`, `mb_*`, `eb_*`, `ab_*`, `ct_*` and `tm_*` helpers,
   `read_multi_vars()` and `write_multi_vars()` on `Client` and `AsyncClient`; a chunked transfer or multi-variable
-  call is checked as a whole, so no part of it is sent (PR TBD).
+  call is checked as a whole, so no part of it is sent (#1017).
 
 ### Tests
 
