@@ -23,7 +23,7 @@ Unreleased
   a bit address for `WordLen.Bit`, and `Amount` counts elements of the word length, so a `WordLen.Word` item with
   `Amount` 2 fills four bytes of `pData`. Before, every item was read as `Amount` bytes from byte `Start`, and the
   24-bit address check followed that byte rule. An item with an invalid `WordLen` or a negative `Amount` now raises
-  `ValueError` before anything is sent, as in `write_multi_vars()`.
+  `ValueError` before anything is sent, as in `write_multi_vars()` (#1019).
 
 ### Tests
 
