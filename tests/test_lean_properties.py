@@ -653,16 +653,17 @@ def test_wstring_capacity_above_16382_rejected(capacity: int) -> None:
 
 
 @pytest.mark.util
-@pytest.mark.xfail(strict=True, reason="set_wstring checks space for the value only, not the declared capacity")
-def test_wstring_needs_room_for_declared_capacity() -> None:
-    """Mirrors ``Value.encodeWString_size`` (and, for STRING, ``Value.encodeString_size``): an
-    encoded WSTRING field is ``4 + 2 * capacity`` bytes, so a setter must not write a field that
-    the buffer cannot hold. ``set_string`` raises in the same situation.
+def test_wstring_needs_room_for_the_value_only() -> None:
+    """A deliberate difference from ``Value.encodeWString_size``, which writes the whole
+    ``4 + 2 * capacity`` field. ``set_wstring`` doesn't pad, and its default capacity is 16382, so it
+    only needs room for the header and the value (see PR 975). ``set_string`` pads to its
+    capacity and needs the whole field.
     """
     with pytest.raises(BufferTooShortError):
         setters.set_string(bytearray(10), 0, "ab", 100)
-    with pytest.raises(REJECTION):
-        setters.set_wstring(bytearray(10), 0, "ab", 100)
+    buffer = bytearray(10)
+    setters.set_wstring(buffer, 0, "ab", 100)
+    assert getters.get_wstring(buffer, 0) == "ab"
 
 
 # ---------------------------------------------------------------------------
