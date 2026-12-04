@@ -635,6 +635,7 @@ def test_bool_tag_rejects_invalid_bit_index(address: str) -> None:
 @pytest.mark.parametrize("command", ["read", "write"], ids=["read-command", "write-command"])
 def test_cli_rejects_invalid_bit_index(command: str) -> None:
     """The CLI refuses a bit index outside 0-7 before it connects."""
+    pytest.importorskip("click")
     from click.testing import CliRunner
 
     from snap7.cli import main
