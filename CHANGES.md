@@ -15,7 +15,7 @@ Unreleased
   raises (#1015).
 * `get_bool()` and `set_bool()` now raise `ValueError` for a bit index outside 0-7. Before, `get_bool()` returned
   `False` for index 8 or more and `set_bool()` with `False` did nothing, so a wrong bit index went unnoticed. This
-  also applies to `Row`/`DB` `BOOL` fields such as `"10.8"` and to `db_read_bool()` and `db_write_bool()` (PR TBD).
+  also applies to `Row`/`DB` `BOOL` fields such as `"10.8"` and to `db_read_bool()` and `db_write_bool()` (#1018).
 
 ### Tests
 
