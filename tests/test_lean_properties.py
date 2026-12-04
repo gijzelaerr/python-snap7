@@ -579,23 +579,25 @@ def test_set_bool_idempotent_and_last_write_wins(byte: int, index: int, first: b
 
 
 @pytest.mark.util
-@pytest.mark.xfail(strict=True, reason="bit indices 8 and above are not rejected by get_bool")
-@pytest.mark.parametrize("index", [8, 15, 64])
+@pytest.mark.parametrize("index", [8, 15, 64, -1])
 def test_get_bool_rejects_invalid_bit_index(index: int) -> None:
     """Mirrors ``Value.getBit_invalid_index``: a bit index of 8 or more is rejected."""
-    with pytest.raises(REJECTION):
+    with pytest.raises(ValueError, match="Bit index must be 0-7"):
         getters.get_bool(bytearray(b"\xff"), 0, index)
 
 
 @pytest.mark.util
-@pytest.mark.xfail(strict=True, reason="clearing bit 8 or above returns without an error")
-@pytest.mark.parametrize("index", [8, 15, 64])
-def test_set_bool_rejects_invalid_bit_index(index: int) -> None:
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("index", [8, 15, 64, -1])
+def test_set_bool_rejects_invalid_bit_index(index: int, enabled: bool) -> None:
     """Mirrors ``Value.setBit_invalid_index``: every bit update with an index of 8 or more is
-    rejected, whatever value is written. (Setting such a bit to True already raises.)
+    rejected, whatever value is written, and the buffer is left unchanged.
     """
-    with pytest.raises(REJECTION):
-        setters.set_bool(bytearray(b"\xff"), 0, index, False)
+    for byte in (0x00, 0xFF):
+        buffer = bytearray([byte])
+        with pytest.raises(ValueError, match="Bit index must be 0-7"):
+            setters.set_bool(buffer, 0, index, enabled)
+        assert buffer == bytearray([byte])
 
 
 # ---------------------------------------------------------------------------
