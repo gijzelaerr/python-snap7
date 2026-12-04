@@ -222,6 +222,7 @@ class TestClient(unittest.TestCase):
             [bytearray(b"\xaa\xbb\xcc\xdd"), bytearray(b"\x01\x02\x03\x04"), bytearray(b"\x05\x06")],
             self.client.read_multi_vars(layouts[0])[1],
         )
+
     def test_read_multi_vars_ctypes_uses_word_len(self) -> None:
         """Amount counts elements of the item's WordLen, as in native Cli_ReadMultiVars."""
         db = 1
