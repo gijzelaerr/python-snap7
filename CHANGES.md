@@ -14,6 +14,13 @@ Unreleased
   method succeeds. Since 3.0.0 it was stored but never called. It runs before the method returns, and not when the method
   raises (#1015).
 
+### Tests
+
+* `tests/test_lean_properties.py` checks python-snap7 against properties proved in the
+  [lean-s7](https://github.com/gijzelaerr/lean-s7) model: chunked `read_area()` and `write_area()` requests cover the
+  range in order without gaps or overlap and stay within the PDU budget, counter and timer chunks advance by numbers,
+  and the util getters and setters round trip at any offset without touching other bytes (#1016).
+
 3.7.0
 -----
 
