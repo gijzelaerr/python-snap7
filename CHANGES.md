@@ -24,6 +24,12 @@ Unreleased
   also applies to `Row`/`DB` `BOOL` fields such as `"10.8"`, to `db_read_bool()` and `db_write_bool()`, which now
   check before they read from the PLC, to `BOOL` tags such as `DB1.DBX0.8:BOOL`, which now fail when parsed, and to
   the CLI's `--bit` option (#1018).
+* `Client.read_multi_vars()` now reads each ctypes `S7DataItem` with its `WordLen`, as native Snap7 does: `Start` is
+  a bit address for `WordLen.Bit`, and `Amount` counts elements of the word length, so a `WordLen.Word` item with
+  `Amount` 2 fills four bytes of `pData`. Before, every item was read as `Amount` bytes from byte `Start`, and the
+  24-bit address check followed that byte rule. Counter and timer items are still read as counters and timers,
+  whatever their `WordLen`, as in native Snap7. Any other item with an invalid `WordLen` or a negative `Amount` now
+  raises `ValueError` before anything is sent, as in `write_multi_vars()` (#1019).
 
 ### Tests
 
