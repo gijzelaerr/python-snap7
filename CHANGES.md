@@ -23,7 +23,7 @@ Unreleased
   timer (`Area.TM`) items on their own with `read_area()`, so `size` counts counters or timers as it does with the
   optimizer off. Before, the optimizer requested them as bytes at byte offset `start`, which returned the wrong data
   (half the bytes, from the wrong place), and the 24-bit address check used the byte rule for them. Results keep the
-  order of the items.
+  order of the items (#1020).
 
 ### Tests
 
