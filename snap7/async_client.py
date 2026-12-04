@@ -642,14 +642,18 @@ class AsyncClient(ClientMixin):
     async def db_read_bool(self, db_number: int, byte_offset: int, bit_offset: int) -> bool:
         """Read a single bit from a DB."""
         from .util import get_bool
+        from .util.getters import _check_bit_index
 
+        _check_bit_index(bit_offset)
         data = await self.db_read(db_number, byte_offset, 1)
         return get_bool(data, 0, bit_offset)
 
     async def db_write_bool(self, db_number: int, byte_offset: int, bit_offset: int, value: bool) -> None:
         """Write a single bit to a DB, preserving the other bits in the byte."""
         from .util import set_bool
+        from .util.getters import _check_bit_index
 
+        _check_bit_index(bit_offset)
         data = await self.db_read(db_number, byte_offset, 1)
         set_bool(data, 0, bit_offset, value)
         await self.db_write(db_number, byte_offset, data)

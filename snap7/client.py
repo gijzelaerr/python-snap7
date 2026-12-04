@@ -2355,7 +2355,9 @@ class Client(ClientMixin):
             Boolean value
         """
         from .util import get_bool
+        from .util.getters import _check_bit_index
 
+        _check_bit_index(bit_offset)
         data = self.db_read(db_number, byte_offset, 1)
         return get_bool(data, 0, bit_offset)
 
@@ -2369,7 +2371,9 @@ class Client(ClientMixin):
             value: Boolean value to write
         """
         from .util import set_bool
+        from .util.getters import _check_bit_index
 
+        _check_bit_index(bit_offset)
         data = self.db_read(db_number, byte_offset, 1)
         set_bool(data, 0, bit_offset, value)
         self.db_write(db_number, byte_offset, data)

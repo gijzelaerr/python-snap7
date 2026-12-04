@@ -30,6 +30,7 @@ from snap7.client import Client
 from snap7.datatypes import S7Area, S7WordLen
 from snap7.error import S7Error
 from snap7.s7protocol import S7Protocol
+from snap7.tags import parse_tag
 from snap7.type import Area, WordLen
 from snap7.util import getters, setters
 from snap7.util.getters import BufferTooShortError
@@ -599,6 +600,51 @@ def test_set_bool_rejects_invalid_bit_index(index: int, enabled: bool) -> None:
         with pytest.raises(ValueError, match="Bit index must be 0-7"):
             setters.set_bool(buffer, 0, index, enabled)
         assert buffer == bytearray([byte])
+
+
+@pytest.mark.parametrize("operation", ["read", "write"])
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_db_bool_rejects_invalid_bit_index_before_sending(asynchronous: bool, operation: str) -> None:
+    """``db_read_bool`` and ``db_write_bool`` check the bit index before they read the byte."""
+    peer = _read_peer(Area.DB, 0, 1)
+    client = client_for(peer, asynchronous, 240)
+
+    async def transfer() -> object:
+        if operation == "read":
+            if isinstance(client, Client):
+                return client.db_read_bool(1, 0, 8)
+            return await client.db_read_bool(1, 0, 8)
+        if isinstance(client, Client):
+            client.db_write_bool(1, 0, 8, True)
+        else:
+            await client.db_write_bool(1, 0, 8, True)
+        return None
+
+    with pytest.raises(ValueError, match="Bit index must be 0-7"):
+        asyncio.run(transfer())
+    assert peer.requests == []
+
+
+@pytest.mark.parametrize("address", ["DB1.DBX0.8:BOOL", "%DB1.DBX0.9:BOOL", "M10.8:BOOL", "DB1,X0.8", "M7.9"])
+def test_bool_tag_rejects_invalid_bit_index(address: str) -> None:
+    """A BOOL tag with a bit index outside 0-7 is rejected when it is parsed, in both dialects."""
+    with pytest.raises(ValueError, match="Bit index must be 0-7"):
+        parse_tag(address, strict=False)
+
+
+@pytest.mark.parametrize("command", ["read", "write"], ids=["read-command", "write-command"])
+def test_cli_rejects_invalid_bit_index(command: str) -> None:
+    """The CLI refuses a bit index outside 0-7 before it connects."""
+    from click.testing import CliRunner
+
+    from snap7.cli import main
+
+    args = [command, "192.0.2.1", "--db", "1", "--offset", "0", "--type", "bool", "--bit", "8"]
+    if command == "write":
+        args += ["--value", "true"]
+    result = CliRunner().invoke(main, args)
+    assert result.exit_code == 2
+    assert "0<=x<=7" in result.output
 
 
 # ---------------------------------------------------------------------------
