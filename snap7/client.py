@@ -1137,8 +1137,8 @@ class Client(ClientMixin):
         # Reject every out-of-range item before the first read is sent, under the
         # rule of the request that will actually be built for it.
         for i, dict_item in enumerate(dict_items):
-            word_len = WordLen.Byte if i in byte_index_set else None
-            self._check_item_range(dict_item["area"], dict_item["start"], dict_item["size"], word_len)
+            check_word_len = WordLen.Byte if i in byte_index_set else None
+            self._check_item_range(dict_item["area"], dict_item["start"], dict_item["size"], check_word_len)
 
         if not optimized:
             # Single item or optimizer disabled: no optimization needed
