@@ -941,6 +941,9 @@ class Client(ClientMixin):
             s7_word_len = S7WordLen.BYTE
 
         max_chunk = self._read_chunk_count(s7_word_len)
+        # Check the whole range before any request: a chunked read could otherwise
+        # send early chunks before a later one is found not to fit.
+        S7DataTypes.check_address_range(start, s7_word_len, size)
         if size <= max_chunk:
             # Single request - use reconnect-aware send/receive
             def build_request() -> bytes:
@@ -1009,6 +1012,7 @@ class Client(ClientMixin):
             s7_word_len = S7WordLen.BYTE
 
         max_chunk = self._write_chunk_bytes(s7_word_len, len(data))
+        S7DataTypes.check_address_range(start, s7_word_len, len(data) // S7DataTypes.get_size_bytes(s7_word_len))
         if len(data) <= max_chunk:
             # Single request
             def build_request() -> bytes:
@@ -1069,7 +1073,9 @@ class Client(ClientMixin):
             ctypes array or a list of bytearrays in the original item order.
 
         Raises:
-            ValueError: If a ctypes array holds more than MAX_VARS items.
+            ValueError: If a ctypes array holds more than MAX_VARS items, or an
+                item's range does not fit the 24-bit S7 address field (checked
+                for every item before any request is sent).
         """
         if not items:
             return (0, items)
@@ -1079,6 +1085,9 @@ class Client(ClientMixin):
             if len(items) > self.MAX_VARS:
                 raise ValueError(f"Too many items: {len(items)} exceeds MAX_VARS ({self.MAX_VARS})")
             s7_items = cast("Array[S7DataItem]", items)
+            # Reject every out-of-range item before the first read is sent.
+            for s7_item in s7_items:
+                self._check_item_range(Area(s7_item.Area), s7_item.Start, s7_item.Amount)
             for s7_item in s7_items:
                 area = Area(s7_item.Area)
                 db_number = s7_item.DBNumber
@@ -1092,6 +1101,10 @@ class Client(ClientMixin):
 
         # Dict list path -- use optimizer for 2+ items
         dict_items = cast(List[dict[str, Any]], items)
+
+        # Reject every out-of-range item before the first read is sent.
+        for dict_item in dict_items:
+            self._check_item_range(dict_item["area"], dict_item["start"], dict_item["size"])
 
         if len(dict_items) <= 1 or not self.use_optimizer:
             # Single item or optimizer disabled: no optimization needed
@@ -1227,24 +1240,28 @@ class Client(ClientMixin):
         # Deep-copy blocks from cached packets so we don't mutate cached state
         working_packets = copy.deepcopy(packets)
 
-        # Build PDU requests for each packet
+        # Build every multi-block request before reading anything, so an address
+        # that does not fit is rejected before the first request is sent.
         packet_requests: list[Tuple[int, bytes, ReadPacket]] = []
+        single_blocks: list[ReadPacket] = []
         for pkt_idx, packet in enumerate(working_packets):
             block_specs = [(blk.area, blk.db_number, blk.start_offset, blk.byte_length) for blk in packet.blocks]
 
             if len(block_specs) == 1:
-                # Single block: use regular read to avoid multi-read overhead
-                blk = packet.blocks[0]
-                data = self.read_area(
-                    Area(blk.area) if blk.area in _VALID_AREA_VALUES else Area.DB,
-                    blk.db_number,
-                    blk.start_offset,
-                    blk.byte_length,
-                )
-                blk.buffer = data
+                single_blocks.append(packet)
             else:
                 request = self.protocol.build_multi_read_request(block_specs)
                 packet_requests.append((pkt_idx, request, packet))
+
+        for packet in single_blocks:
+            # Single block: use regular read to avoid multi-read overhead
+            blk = packet.blocks[0]
+            blk.buffer = self.read_area(
+                Area(blk.area) if blk.area in _VALID_AREA_VALUES else Area.DB,
+                blk.db_number,
+                blk.start_offset,
+                blk.byte_length,
+            )
 
         # Execute multi-block packets
         if packet_requests:
@@ -1311,7 +1328,9 @@ class Client(ClientMixin):
             0 on success
 
         Raises:
-            ValueError: If more than MAX_VARS items are requested
+            ValueError: If more than MAX_VARS items are requested, or an item's
+                range does not fit the 24-bit S7 address field (checked for every
+                item before any request is sent).
         """
         if not items:
             return 0
@@ -1321,6 +1340,13 @@ class Client(ClientMixin):
 
         # Handle S7DataItem list (ctypes)
         if isinstance(items[0], S7DataItem):
+            # Reject every invalid item before the first write is sent.
+            for s7_item in items:
+                if not isinstance(s7_item, S7DataItem):
+                    raise TypeError("items must contain either only S7DataItem objects or only dictionaries")
+                if s7_item.Amount < 0:
+                    raise ValueError("Item amount must be non-negative")
+                self._check_item_range(Area(s7_item.Area), s7_item.Start, s7_item.Amount, WordLen(s7_item.WordLen))
             for s7_item in items:
                 if not isinstance(s7_item, S7DataItem):
                     raise TypeError("items must contain either only S7DataItem objects or only dictionaries")
@@ -1344,6 +1370,11 @@ class Client(ClientMixin):
             return 0
 
         # Handle dict list
+        # Reject every invalid item before the first write is sent.
+        for dict_item in items:
+            if not isinstance(dict_item, dict):
+                raise TypeError("items must contain either only S7DataItem objects or only dictionaries")
+            self._check_write_item_range(dict_item["area"], dict_item["start"], len(dict_item["data"]))
         for dict_item in items:
             if not isinstance(dict_item, dict):
                 raise TypeError("items must contain either only S7DataItem objects or only dictionaries")

@@ -250,3 +250,47 @@ class TestS7DataTypes:
         assert area1 == area2
         assert db1 == db2
         assert offset1 == offset2
+
+
+@pytest.mark.parametrize(
+    "area,word_len,start,count",
+    [
+        pytest.param(S7Area.DB, S7WordLen.BYTE, 0x200000, 1, id="byte-start-past-limit"),
+        pytest.param(S7Area.DB, S7WordLen.BYTE, 0x1FFFFF, 2, id="byte-range-crosses-limit"),
+        pytest.param(S7Area.DB, S7WordLen.WORD, 0x1FFFFF, 1, id="word-second-byte-past-limit"),
+        pytest.param(S7Area.CT, S7WordLen.COUNTER, 0x1000000, 1, id="counter-number-past-limit"),
+        pytest.param(S7Area.TM, S7WordLen.TIMER, 0xFFFFFF, 2, id="timer-range-crosses-limit"),
+        pytest.param(S7Area.MK, S7WordLen.BIT, 0x1000000, 1, id="bit-address-past-limit"),
+        pytest.param(S7Area.CT, S7WordLen.COUNTER_200, 0x1000000, 1, id="s7-200-counter-past-limit"),
+        pytest.param(S7Area.DB, S7WordLen.BYTE, -1, 1, id="negative-start"),
+    ],
+)
+def test_encode_address_rejects_range_beyond_24_bits(area: S7Area, word_len: S7WordLen, start: int, count: int) -> None:
+    """The address field is 24 bits: a start or last element that does not fit is refused, not truncated."""
+    with pytest.raises(ValueError, match="24-bit S7 address field|non-negative"):
+        S7DataTypes.encode_address(area, 1, start, word_len, count)
+
+
+@pytest.mark.parametrize(
+    "area,word_len,start,count,wire_address",
+    [
+        pytest.param(S7Area.DB, S7WordLen.BYTE, 0x1FFFFF, 1, 0xFFFFF8, id="last-byte"),
+        pytest.param(S7Area.DB, S7WordLen.WORD, 0x1FFFFE, 1, 0xFFFFF0, id="last-word"),
+        pytest.param(S7Area.CT, S7WordLen.COUNTER, 0xFFFFFF, 1, 0xFFFFFF, id="last-counter"),
+        pytest.param(S7Area.MK, S7WordLen.BIT, 0xFFFFFF, 1, 0xFFFFFF, id="last-bit"),
+    ],
+)
+def test_encode_address_accepts_range_ending_at_last_address(
+    area: S7Area, word_len: S7WordLen, start: int, count: int, wire_address: int
+) -> None:
+    """A range whose last element is the last address that fits is encoded unchanged."""
+    encoded = S7DataTypes.encode_address(area, 1, start, word_len, count)
+    assert int.from_bytes(encoded[9:12], "big") == wire_address
+
+
+def test_multi_read_request_rejects_block_beyond_24_bits() -> None:
+    """Every block of a multi-variable read request is checked, not only the first."""
+    from snap7.s7protocol import S7Protocol
+
+    with pytest.raises(ValueError, match="24-bit S7 address field"):
+        S7Protocol().build_multi_read_request([(S7Area.DB, 1, 0, 4), (S7Area.DB, 1, 0x1FFFFE, 4)])

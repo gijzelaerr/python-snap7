@@ -21,6 +21,7 @@ from .type import (
     Area,
     TS7BlockInfo,
     Parameter,
+    WordLen,
 )
 
 logger = logging.getLogger(__name__)
@@ -327,6 +328,32 @@ class ClientMixin:
         if word_len in (S7WordLen.BIT, S7WordLen.TIMER, S7WordLen.COUNTER):
             return 1
         return S7DataTypes.get_size_bytes(word_len)
+
+    @staticmethod
+    def _item_word_len(area: Area, word_len: Optional[WordLen] = None) -> S7WordLen:
+        """The word length of a multi-variable item, decided by the area as in ``read_area`` and ``write_area``."""
+        if word_len is not None:
+            return S7WordLen(word_len)
+        if area == Area.TM:
+            return S7WordLen.TIMER
+        if area == Area.CT:
+            return S7WordLen.COUNTER
+        return S7WordLen.BYTE
+
+    @classmethod
+    def _check_item_range(cls, area: Area, start: int, count: int, word_len: Optional[WordLen] = None) -> None:
+        """Raise :obj:`ValueError` if a read item of ``count`` elements does not fit the 24-bit address field.
+
+        Multi-variable calls check every item before sending any request.
+        """
+        S7DataTypes.check_address_range(start, cls._item_word_len(area, word_len), count)
+
+    @classmethod
+    def _check_write_item_range(cls, area: Area, start: int, data_len: int, word_len: Optional[WordLen] = None) -> None:
+        """Raise :obj:`ValueError` if a write item of ``data_len`` bytes does not fit the 24-bit address field."""
+        s7_word_len = cls._item_word_len(area, word_len)
+        width = S7DataTypes.get_size_bytes(s7_word_len)
+        S7DataTypes.check_address_range(start, s7_word_len, -(-data_len // width))
 
     def _map_area(self, area: Area) -> S7Area:
         """Map library area enum to native S7 area."""
