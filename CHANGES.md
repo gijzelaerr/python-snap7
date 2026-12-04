@@ -13,6 +13,12 @@ Unreleased
 * The callback from `set_as_callback()` is now called with the native Snap7 operation code and 0 each time an `as_*`
   method succeeds. Since 3.0.0 it was stored but never called. It runs before the method returns, and not when the method
   raises (#1015).
+* Reads and writes whose start or last element does not fit the 24-bit address field of an S7 request now raise
+  `ValueError` before anything is sent: a byte address above 2097151 (0x1FFFFF), or a counter or timer number above
+  16777215 (0xFFFFFF). Before, the top bits were dropped and the request read or wrote a different address. This
+  covers `read_area()`, `write_area()`, the `db_*`, `mb_*`, `eb_*`, `ab_*`, `ct_*` and `tm_*` helpers,
+  `read_multi_vars()` and `write_multi_vars()` on `Client` and `AsyncClient`; a chunked transfer or multi-variable
+  call is checked as a whole, so no part of it is sent (#1017).
 * `get_bool()` and `set_bool()` now raise `ValueError` for a bit index outside 0-7. Before, `get_bool()` returned
   `False` for index 8 or more and `set_bool()` with `False` did nothing, so a wrong bit index went unnoticed. This
   also applies to `Row`/`DB` `BOOL` fields such as `"10.8"`, to `db_read_bool()` and `db_write_bool()`, which now

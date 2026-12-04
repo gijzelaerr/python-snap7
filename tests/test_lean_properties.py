@@ -20,6 +20,7 @@ import asyncio
 import math
 import struct
 from collections.abc import Callable
+from ctypes import POINTER, c_uint8, cast
 from datetime import timedelta
 
 import pytest
@@ -31,7 +32,7 @@ from snap7.datatypes import S7Area, S7WordLen
 from snap7.error import S7Error
 from snap7.s7protocol import S7Protocol
 from snap7.tags import parse_tag
-from snap7.type import Area, WordLen
+from snap7.type import Area, S7DataItem, WordLen
 from snap7.util import getters, setters
 from snap7.util.getters import BufferTooShortError
 from tests.test_lean_regressions import Peer, client_for
@@ -265,16 +266,21 @@ def test_read_that_fits_is_one_request(plan: tuple[bool, Area, WordLen | None, i
 @given(
     st.sampled_from([S7Area.DB, S7Area.MK, S7Area.PE, S7Area.PA, S7Area.CT, S7Area.TM]),
     st.integers(0, 65535),
-    st.integers(0, (MAX_WIRE_ADDRESS + 1) // 8 - 1),
     st.integers(1, 65535),
+    st.data(),
 )
-def test_read_request_size_and_fields(area: S7Area, db_number: int, start: int, count: int) -> None:
+def test_read_request_size_and_fields(area: S7Area, db_number: int, count: int, data: st.DataObject) -> None:
     """Mirrors the request size behind the ``MultiValidation.readMaximum`` definition (no read below a
     24-byte PDU)
     and ``S7.validateMemoryRange_invariants``: a read request is 24 bytes, carries the count, start
-    and area unchanged, and a DB number only for the DB area.
+    and area unchanged, and a DB number only for the DB area. The start is drawn so that the whole
+    range fits the 24-bit address field, as ``validateMemoryRange`` requires.
     """
     word_len = {S7Area.CT: S7WordLen.COUNTER, S7Area.TM: S7WordLen.TIMER}.get(area, S7WordLen.BYTE)
+    if area in (S7Area.CT, S7Area.TM):
+        start = data.draw(st.integers(0, MAX_WIRE_ADDRESS + 1 - count))
+    else:
+        start = data.draw(st.integers(0, (MAX_WIRE_ADDRESS + 1) // 8 - count))
     request = S7Protocol().build_read_request(area, db_number, start, word_len, count)
     assert len(request) == READ_REQUEST_SIZE
     assert int.from_bytes(request[16:18], "big") == count
@@ -304,13 +310,16 @@ ADDRESS_LIMIT_CASES = [
     pytest.param(Area.DB, (MAX_WIRE_ADDRESS + 1) // 8, 1, id="db-start-past-24-bit-bit-address"),
     pytest.param(Area.DB, (MAX_WIRE_ADDRESS + 1) // 8 - 100, 1000, id="db-chunked-transfer-crosses-limit"),
     pytest.param(Area.CT, MAX_WIRE_ADDRESS + 1, 1, id="counter-number-past-24-bits"),
+    # The first chunk fits; a later one does not. Nothing may be sent.
+    pytest.param(Area.DB, (MAX_WIRE_ADDRESS + 1) // 8 - 1000, 2000, id="db-later-chunk-crosses-limit"),
+    pytest.param(Area.TM, MAX_WIRE_ADDRESS - 10, 1000, id="timer-later-chunk-crosses-limit"),
+    pytest.param(Area.DB, -1, 1, id="db-negative-start"),
 ]
 
 # Any error raised before IO counts as a rejection.
 REJECTION = (ValueError, OverflowError, IndexError, S7Error)
 
 
-@pytest.mark.xfail(strict=True, reason="addresses beyond the 24-bit address field are not rejected")
 @pytest.mark.parametrize("operation", ["read", "write"])
 @pytest.mark.parametrize("asynchronous", [False, True])
 @pytest.mark.parametrize("area,start,size", ADDRESS_LIMIT_CASES)
@@ -337,8 +346,156 @@ def test_no_address_is_truncated(asynchronous: bool, operation: str, area: Area,
             return client.write_area(area, 1, start, data)
         return await client.write_area(area, 1, start, data)
 
-    with pytest.raises(REJECTION):
+    with pytest.raises(ValueError, match="24-bit S7 address field|non-negative"):
         asyncio.run(transfer())
+    assert peer.requests == []
+
+
+@pytest.mark.parametrize("operation", ["read", "write"])
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize(
+    "area,start,size",
+    [
+        pytest.param(Area.DB, (MAX_WIRE_ADDRESS + 1) // 8 - 1, 1, id="db-last-byte"),
+        pytest.param(Area.DB, (MAX_WIRE_ADDRESS + 1) // 8 - 500, 500, id="db-chunked-up-to-last-byte"),
+        pytest.param(Area.CT, MAX_WIRE_ADDRESS, 1, id="counter-last-number"),
+    ],
+)
+def test_range_ending_at_the_last_address_is_sent(asynchronous: bool, operation: str, area: Area, start: int, size: int) -> None:
+    """The boundary of ``S7.validateMemoryRange``: a range whose last element is the last address
+    that fits the 24-bit field is accepted, and the chunks cover it up to that address.
+    """
+    width = 2 if area in ELEMENT_ADDRESSED else 1
+    if operation == "read":
+        data, peer = _run_read(asynchronous, area, None, start, size, 240)
+        assert data == b"".join(_element_bytes(i, width) for i in range(size))
+    else:
+        peer = _run_write(asynchronous, area, None, start, bytes(size * width), 240)
+    assert _request_start(area, peer.requests[0]) == start
+    step = _element_step(area, width)
+    last = _request_start(area, peer.requests[-1]) + int.from_bytes(peer.requests[-1][16:18], "big") * step - 1
+    assert last == start + size * step - 1
+
+
+OUT_OF_RANGE_START = (MAX_WIRE_ADDRESS + 1) // 8
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_multi_var_read_checks_every_item_before_sending(asynchronous: bool) -> None:
+    """Extends ``S7.validateMemoryRange_invariants`` to multi-variable reads: when the second
+    item does not fit, nothing is sent, not even the first.
+    """
+    peer = _read_peer(Area.DB, 0, 1)
+    client = client_for(peer, asynchronous, 240)
+    items = [
+        {"area": Area.DB, "db_number": 1, "start": 0, "size": 4},
+        {"area": Area.DB, "db_number": 1, "start": OUT_OF_RANGE_START, "size": 4},
+    ]
+
+    async def go() -> object:
+        if isinstance(client, Client):
+            return client.read_multi_vars(items)
+        return await client.read_multi_vars(items)
+
+    with pytest.raises(ValueError, match="24-bit S7 address field"):
+        asyncio.run(go())
+    assert peer.requests == []
+
+
+def test_optimized_multi_var_read_checks_every_item_before_sending() -> None:
+    """Extends ``S7.validateMemoryRange_invariants`` to the read optimizer: with the optimizer off
+    and on, items far apart become separate requests, and none is sent.
+    """
+    for use_optimizer in (False, True):
+        peer = _read_peer(Area.DB, 0, 1)
+        client = client_for(peer, False, 240)
+        assert isinstance(client, Client)
+        client.use_optimizer = use_optimizer
+        items = [
+            {"area": Area.DB, "db_number": 1, "start": 0, "size": 4},
+            {"area": Area.MK, "db_number": 0, "start": 0, "size": 4},
+            {"area": Area.DB, "db_number": 2, "start": OUT_OF_RANGE_START - 2, "size": 4},
+        ]
+        with pytest.raises(ValueError, match="24-bit S7 address field"):
+            client.read_multi_vars(items)
+        assert peer.requests == []
+
+
+def test_optimized_multi_var_read_checks_counters_as_the_optimizer_sends_them() -> None:
+    """The optimizer addresses every item as bytes, counters included, so the up-front check uses
+    the byte rule there: a counter number that fits as an element number but not as a byte
+    address is rejected before anything is sent, with the error of the request that would be built.
+    """
+    peer = _read_peer(Area.DB, 0, 1)
+    client = client_for(peer, False, 240)
+    assert isinstance(client, Client)
+    client.use_optimizer = True
+    items = [
+        {"area": Area.DB, "db_number": 1, "start": 0, "size": 4},
+        {"area": Area.CT, "db_number": 0, "start": OUT_OF_RANGE_START, "size": 1},
+    ]
+    with pytest.raises(ValueError, match="byte address"):
+        client.read_multi_vars(items)
+    assert peer.requests == []
+
+
+def test_ctypes_multi_var_read_checks_every_item_before_sending() -> None:
+    """The ctypes form of a multi-variable read is checked as a whole too: nothing is sent."""
+    peer = _read_peer(Area.DB, 0, 1)
+    client = client_for(peer, False, 240)
+    assert isinstance(client, Client)
+    items = (S7DataItem * 2)()
+    for item, start in zip(items, (0, OUT_OF_RANGE_START)):
+        item.Area = Area.DB
+        item.WordLen = WordLen.Byte
+        item.DBNumber = 1
+        item.Start = start
+        item.Amount = 1
+    with pytest.raises(ValueError, match="24-bit S7 address field"):
+        client.read_multi_vars(items)
+    assert peer.requests == []
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_multi_var_write_checks_every_item_before_sending(asynchronous: bool) -> None:
+    """Extends ``S7.validateMemoryRange_invariants`` to multi-variable writes: when the second
+    item does not fit, nothing is written, not even the first.
+    """
+    peer = Peer(lambda _: (b"\x05\x01", b"\xff"))
+    client = client_for(peer, asynchronous, 240)
+    items = [
+        {"area": Area.DB, "db_number": 1, "start": 0, "data": bytearray(4)},
+        {"area": Area.DB, "db_number": 1, "start": OUT_OF_RANGE_START - 2, "data": bytearray(4)},
+    ]
+
+    async def go() -> object:
+        if isinstance(client, Client):
+            return client.write_multi_vars(items)
+        return await client.write_multi_vars(items)
+
+    with pytest.raises(ValueError, match="24-bit S7 address field"):
+        asyncio.run(go())
+    assert peer.requests == []
+
+
+def test_ctypes_multi_var_write_checks_every_item_before_sending() -> None:
+    """The ctypes form of a multi-variable write is checked as a whole too: nothing is written."""
+    peer = Peer(lambda _: (b"\x05\x01", b"\xff"))
+    client = client_for(peer, False, 240)
+    assert isinstance(client, Client)
+    buffer = (c_uint8 * 2)()
+    items = []
+    for start in (0, OUT_OF_RANGE_START - 1):
+        item = S7DataItem()
+        item.Area = Area.DB
+        item.WordLen = WordLen.Word
+        item.DBNumber = 1
+        item.Start = start
+        item.Amount = 1
+        item.pData = cast(buffer, POINTER(c_uint8))
+        items.append(item)
+    with pytest.raises(ValueError, match="24-bit S7 address field"):
+        client.write_multi_vars(items)
     assert peer.requests == []
 
 

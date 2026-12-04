@@ -898,6 +898,9 @@ class AsyncClient(ClientMixin):
             word_len = S7WordLen.BYTE
 
         max_chunk = self._read_chunk_count(word_len)
+        # Check the whole range before any request: a chunked read could otherwise
+        # send early chunks before a later one is found not to fit.
+        S7DataTypes.check_address_range(start, word_len, size)
         if size <= max_chunk:
             request = self.protocol.build_read_request(
                 area=s7_area, db_number=db_number, start=start, word_len=word_len, count=size
@@ -945,6 +948,7 @@ class AsyncClient(ClientMixin):
             word_len = S7WordLen.BYTE
 
         max_chunk = self._write_chunk_bytes(word_len, len(data))
+        S7DataTypes.check_address_range(start, word_len, len(data) // S7DataTypes.get_size_bytes(word_len))
         if len(data) <= max_chunk:
             request = self.protocol.build_write_request(
                 area=s7_area, db_number=db_number, start=start, word_len=word_len, data=bytes(data)
@@ -988,6 +992,10 @@ class AsyncClient(ClientMixin):
         if not items:
             return (0, [])
 
+        # Reject every out-of-range item before the first read is sent.
+        for item in items:
+            self._check_item_range(item["area"], item["start"], item["size"])
+
         results: list[bytearray] = []
         for item in items:
             area = item["area"]
@@ -1012,6 +1020,10 @@ class AsyncClient(ClientMixin):
             return 0
         if len(items) > self.MAX_VARS:
             raise ValueError(f"Too many items: {len(items)} exceeds MAX_VARS ({self.MAX_VARS})")
+
+        # Reject every out-of-range item before the first write is sent.
+        for item in items:
+            self._check_write_item_range(item["area"], item["start"], len(item["data"]))
 
         for item in items:
             area = item["area"]

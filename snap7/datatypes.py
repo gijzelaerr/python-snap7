@@ -48,6 +48,13 @@ class S7WordLen(IntEnum):
     TIMER_200 = 0x1F  # S7-200 timer value
 
 
+#: Largest value of the 24-bit address field of an S7 item specification.
+MAX_WIRE_ADDRESS = 0xFFFFFF
+
+# Word lengths whose start address is a bit address or an element number, not a byte offset.
+_ELEMENT_ADDRESSED = frozenset({S7WordLen.BIT, S7WordLen.TIMER, S7WordLen.COUNTER, S7WordLen.COUNTER_200, S7WordLen.TIMER_200})
+
+
 class S7DataTypes:
     """S7 data type conversion utilities."""
 
@@ -73,6 +80,43 @@ class S7DataTypes:
         return S7DataTypes.WORD_LEN_SIZE[word_len] * count
 
     @staticmethod
+    def is_element_addressed(word_len: S7WordLen) -> bool:
+        """Whether a start address counts elements (or bits) rather than bytes."""
+        return word_len in _ELEMENT_ADDRESSED
+
+    @staticmethod
+    def check_address_range(start: int, word_len: S7WordLen, count: int) -> None:
+        """Raise :obj:`ValueError` if a range does not fit the 24-bit S7 address field.
+
+        The address of an item specification is 24 bits wide. Byte-addressed word
+        lengths send the start as a bit address (``start * 8``), so the last byte of
+        the range must be at most 0x1FFFFF (2097151). BIT starts are bit addresses
+        and timer and counter starts are element numbers, so the last bit or element
+        must be at most 0xFFFFFF (16777215). A range that does not fit would address
+        a different location than the one asked for.
+
+        Args:
+            start: start address in the units the public API uses.
+            word_len: word length of the elements.
+            count: number of elements in the range.
+        """
+        if start < 0:
+            raise ValueError(f"Start address must be non-negative, got {start}")
+        if S7DataTypes.is_element_addressed(word_len):
+            unit = "bit address" if word_len == S7WordLen.BIT else "element number"
+            limit = MAX_WIRE_ADDRESS
+            last = start + max(count, 1) - 1
+        else:
+            unit = "byte address"
+            limit = MAX_WIRE_ADDRESS // 8
+            last = start + max(count, 1) * S7DataTypes.get_size_bytes(word_len) - 1
+        if last > limit:
+            raise ValueError(
+                f"Range at start {start} ends at {unit} {last}, beyond the largest {unit} {limit} "
+                f"that fits the 24-bit S7 address field"
+            )
+
+    @staticmethod
     def encode_address(area: S7Area, db_number: int, start: int, word_len: S7WordLen, count: int) -> bytes:
         """
         Encode S7 address into parameter format.
@@ -89,23 +133,12 @@ class S7DataTypes:
         # Bytes 8: Area code
         # Bytes 9-11: Start address (byte.bit format)
 
-        if start < 0:
-            raise ValueError(f"Start address must be non-negative, got {start}")
+        S7DataTypes.check_address_range(start, word_len, count)
 
-        # Convert start address to byte.bit format
-        if word_len in (S7WordLen.TIMER, S7WordLen.COUNTER):
-            address = start  # Timer/counter element index, not a bit address.
-        elif word_len == S7WordLen.BIT:
-            # For bit access: byte address + bit offset
-            byte_addr = start // 8
-            bit_addr = start % 8
-            address = (byte_addr << 3) | bit_addr
-        elif word_len in (S7WordLen.COUNTER_200, S7WordLen.TIMER_200):
-            # S7-200 timer/counter addresses are item indexes, not bit addresses.
-            address = start
-        else:
-            # For word access: convert to bit address
-            address = start * 8
+        # Element-indexed starts (BIT, timers, counters) go on the wire as they are;
+        # BIT starts are already bit addresses. Other starts are byte offsets, sent
+        # as bit addresses.
+        address = start if S7DataTypes.is_element_addressed(word_len) else start * 8
 
         address_bytes = struct.pack(">I", address)[1:]  # 3-byte address (big-endian)
 
