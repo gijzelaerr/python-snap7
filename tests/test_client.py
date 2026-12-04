@@ -224,6 +224,31 @@ class TestClient(unittest.TestCase):
         for di, (_, _, _, expected) in zip(data_items, specs):
             self.assertEqual(bytes(expected), bytes(di.pData[: len(expected)]))
 
+    def test_read_multi_vars_ctypes_counters_and_timers(self) -> None:
+        """As in native Cli_ReadMultiVars, CT and TM items are read as counters and timers whatever their WordLen."""
+        self.client.ct_write(3, 2, bytearray(b"\x01\x02\x03\x04"))
+        self.client.tm_write(5, 1, bytearray(b"\x05\x06"))
+        # (Area, WordLen, Start, Amount, expected bytes)
+        specs = [
+            (Area.CT, WordLen.Byte, 3, 2, b"\x01\x02\x03\x04"),
+            (Area.TM, 0, 5, 1, b"\x05\x06"),
+        ]
+        data_items = (S7DataItem * len(specs))()
+        buffers = []
+        for di, (area, word_len, start, amount, expected) in zip(data_items, specs):
+            di.Area = c_int32(area.value)
+            di.WordLen = c_int32(word_len)
+            di.Start = c_int32(start)
+            di.Amount = c_int32(amount)
+            buffer = create_string_buffer(len(expected))
+            buffers.append(buffer)
+            di.pData = cast(pointer(buffer), POINTER(c_uint8))
+
+        result, data_items = self.client.read_multi_vars(data_items)
+        self.assertEqual(0, result)
+        for di, (_, _, _, _, expected) in zip(data_items, specs):
+            self.assertEqual(expected, bytes(di.pData[: len(expected)]))
+
     def test_upload(self) -> None:
         """Test uploading a block from PLC using real S7 protocol."""
         # Write some data to DB1 first

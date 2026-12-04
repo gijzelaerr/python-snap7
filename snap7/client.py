@@ -1069,7 +1069,9 @@ class Client(ClientMixin):
                 ``Array[S7DataItem]``. As in native Snap7, an ``S7DataItem``
                 is read with its ``WordLen``: ``Start`` is a bit address for
                 ``WordLen.Bit`` and ``Amount`` counts elements of that word
-                length, so ``pData`` must hold ``Amount`` elements.
+                length, so ``pData`` must hold ``Amount`` elements. Counter
+                (CT) and timer (TM) items are always read as counters and
+                timers, whatever their ``WordLen``.
 
         Returns:
             Tuple of (result_code, data) where *data* is either the updated
@@ -1086,8 +1088,9 @@ class Client(ClientMixin):
             return (0, items)
 
         # Handle S7DataItem array (ctypes) -- legacy path, one read_area per item.
-        # As in native Snap7, each item's WordLen sets the unit of Start and
-        # Amount: a bit address for WordLen.Bit, element counts otherwise.
+        # As in native Snap7 (opReadMultiVars), each item's WordLen sets the unit of
+        # Start and Amount: a bit address for WordLen.Bit, element counts otherwise.
+        # Counter and timer items always use the counter and timer word lengths.
         if hasattr(items, "_type_") and hasattr(items[0], "Area"):
             if len(items) > self.MAX_VARS:
                 raise ValueError(f"Too many items: {len(items)} exceeds MAX_VARS ({self.MAX_VARS})")
@@ -1095,10 +1098,15 @@ class Client(ClientMixin):
             # Reject every invalid or out-of-range item before the first read is sent.
             word_lens: list[WordLen] = []
             for s7_item in s7_items:
-                try:
-                    word_len = WordLen(s7_item.WordLen)
-                except ValueError:
-                    raise ValueError(f"Invalid item word length: {s7_item.WordLen}") from None
+                if s7_item.Area == Area.CT:
+                    word_len = WordLen.Counter
+                elif s7_item.Area == Area.TM:
+                    word_len = WordLen.Timer
+                else:
+                    try:
+                        word_len = WordLen(s7_item.WordLen)
+                    except ValueError:
+                        raise ValueError(f"Invalid item word length: {s7_item.WordLen}") from None
                 if s7_item.Amount < 0:
                     raise ValueError("Item amount must be non-negative")
                 self._check_item_range(Area(s7_item.Area), s7_item.Start, s7_item.Amount, word_len)
