@@ -3,7 +3,7 @@ import struct
 from datetime import date, datetime, timedelta
 from typing import Union
 
-from .getters import _check_space, get_bool
+from .getters import _check_bit_index, _check_space, get_bool
 
 #: Buffer types accepted by setter functions.
 #: Both :class:`bytearray` and writable :class:`memoryview` are supported.
@@ -16,8 +16,12 @@ def set_bool(bytearray_: Buffer, byte_index: int, bool_index: int, value: bool) 
     Args:
         bytearray_: buffer to write to.
         byte_index: byte index to write to.
-        bool_index: bit index to write to.
+        bool_index: bit index to write to, 0 (least significant) to 7.
         value: value to write.
+
+    Raises:
+        :obj:`ValueError`: if ``bool_index`` is not between 0 and 7.
+        :obj:`TypeError`: if ``value`` is not a boolean.
 
     Examples:
         >>> buffer = bytearray([0b00000000])
@@ -26,6 +30,7 @@ def set_bool(bytearray_: Buffer, byte_index: int, bool_index: int, value: bool) 
             bytearray(b"\\x01")
     """
     _check_space(bytearray_, byte_index, 1)
+    _check_bit_index(bool_index)
     if value not in {0, 1, True, False}:
         raise TypeError(f"Value value:{value} is not a boolean expression.")
 
