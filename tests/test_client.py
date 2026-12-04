@@ -194,6 +194,35 @@ class TestClient(unittest.TestCase):
         self.assertEqual(result_values[1], test_values[1])
         self.assertEqual(result_values[2], test_values[2])
 
+    def test_read_multi_vars_optimizer_counters_and_timers(self) -> None:
+        """With the optimizer on, counter and timer items read the same elements as without it."""
+        self.client.db_write(1, 0, bytearray(b"\xaa\xbb\xcc\xdd"))
+        self.client.ct_write(3, 2, bytearray(b"\x01\x02\x03\x04"))
+        self.client.tm_write(5, 1, bytearray(b"\x05\x06"))
+        layouts = [
+            # A counter and a timer next to a DB item: one multi-item request.
+            [
+                {"area": Area.DB, "db_number": 1, "start": 0, "size": 4},
+                {"area": Area.CT, "db_number": 0, "start": 3, "size": 2},
+                {"area": Area.TM, "db_number": 0, "start": 5, "size": 1},
+            ],
+            # Two adjacent counters that the optimizer would merge into one block.
+            [
+                {"area": Area.CT, "db_number": 0, "start": 3, "size": 1},
+                {"area": Area.CT, "db_number": 0, "start": 4, "size": 1},
+            ],
+        ]
+        for items in layouts:
+            self.client.use_optimizer = False
+            _, expected = self.client.read_multi_vars(items)
+            self.client.use_optimizer = True
+            _, optimized = self.client.read_multi_vars(items)
+            self.assertEqual(expected, optimized)
+        self.assertEqual(
+            [bytearray(b"\xaa\xbb\xcc\xdd"), bytearray(b"\x01\x02\x03\x04"), bytearray(b"\x05\x06")],
+            self.client.read_multi_vars(layouts[0])[1],
+        )
+
     def test_upload(self) -> None:
         """Test uploading a block from PLC using real S7 protocol."""
         # Write some data to DB1 first

@@ -1055,7 +1055,9 @@ class Client(ClientMixin):
         exchanges.  This significantly reduces the number of round-trips compared
         to reading each variable individually.  A list of dicts may hold any
         number of items: each request carries at most ``MAX_VARS`` address
-        specifications and the rest go into further requests.
+        specifications and the rest go into further requests.  Counter (CT)
+        and timer (TM) items are not optimized: each is read on its own, with
+        ``size`` counting counters or timers as in :meth:`read_area`.
 
         .. warning::
 
@@ -1102,12 +1104,18 @@ class Client(ClientMixin):
         # Dict list path -- use optimizer for 2+ items
         dict_items = cast(List[dict[str, Any]], items)
 
-        # Reject every out-of-range item before the first read is sent. The optimizer
-        # addresses every item, timers and counters included, as bytes, so check
-        # items under the rule of the requests that will actually be built.
-        optimized = len(dict_items) > 1 and self.use_optimizer
-        for dict_item in dict_items:
-            self._check_item_range(dict_item["area"], dict_item["start"], dict_item["size"], WordLen.Byte if optimized else None)
+        # The optimizer merges and addresses items as byte ranges, so it only takes
+        # byte-addressed areas. Counter and timer items count elements and are read
+        # on their own with read_area, which uses the counter and timer word lengths.
+        byte_indices = [i for i, d in enumerate(dict_items) if d["area"] not in (Area.CT, Area.TM)]
+        optimized = len(byte_indices) > 1 and self.use_optimizer
+        byte_index_set = set(byte_indices) if optimized else set()
+
+        # Reject every out-of-range item before the first read is sent, under the
+        # rule of the request that will actually be built for it.
+        for i, dict_item in enumerate(dict_items):
+            word_len = WordLen.Byte if i in byte_index_set else None
+            self._check_item_range(dict_item["area"], dict_item["start"], dict_item["size"], word_len)
 
         if not optimized:
             # Single item or optimizer disabled: no optimization needed
@@ -1121,7 +1129,20 @@ class Client(ClientMixin):
                 results.append(data)
             return (0, results)
 
-        return self._read_multi_vars_optimized(dict_items)
+        if len(byte_indices) == len(dict_items):
+            return self._read_multi_vars_optimized(dict_items)
+
+        _, byte_results = self._read_multi_vars_optimized([dict_items[i] for i in byte_indices])
+        merged: list[bytearray] = []
+        byte_iter = iter(byte_results)
+        for i, dict_item in enumerate(dict_items):
+            if i in byte_index_set:
+                merged.append(next(byte_iter))
+            else:
+                merged.append(
+                    self.read_area(dict_item["area"], dict_item.get("db_number", 0), dict_item["start"], dict_item["size"])
+                )
+        return (0, merged)
 
     # PDU size → max_parallel mapping.  Smaller PDUs indicate older/smaller
     # PLCs with fewer resources, so we stay sequential for safety.

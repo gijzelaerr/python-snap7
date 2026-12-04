@@ -19,6 +19,11 @@ Unreleased
   covers `read_area()`, `write_area()`, the `db_*`, `mb_*`, `eb_*`, `ab_*`, `ct_*` and `tm_*` helpers,
   `read_multi_vars()` and `write_multi_vars()` on `Client` and `AsyncClient`; a chunked transfer or multi-variable
   call is checked as a whole, so no part of it is sent (#1017).
+* `Client.read_multi_vars()` with the read optimizer on (two or more dict items) now reads counter (`Area.CT`) and
+  timer (`Area.TM`) items on their own with `read_area()`, so `size` counts counters or timers as it does with the
+  optimizer off. Before, the optimizer requested them as bytes at byte offset `start`, which returned the wrong data
+  (half the bytes, from the wrong place), and the 24-bit address check used the byte rule for them. Results keep the
+  order of the items.
 
 ### Tests
 
