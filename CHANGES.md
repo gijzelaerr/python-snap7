@@ -13,6 +13,19 @@ Unreleased
 * The callback from `set_as_callback()` is now called with the native Snap7 operation code and 0 each time an `as_*`
   method succeeds. Since 3.0.0 it was stored but never called. It runs before the method returns, and not when the method
   raises (#1015).
+* Reads and writes whose start or last element does not fit the 24-bit address field of an S7 request now raise
+  `ValueError` before anything is sent: a byte address above 2097151 (0x1FFFFF), or a counter or timer number above
+  16777215 (0xFFFFFF). Before, the top bits were dropped and the request read or wrote a different address. This
+  covers `read_area()`, `write_area()`, the `db_*`, `mb_*`, `eb_*`, `ab_*`, `ct_*` and `tm_*` helpers,
+  `read_multi_vars()` and `write_multi_vars()` on `Client` and `AsyncClient`; a chunked transfer or multi-variable
+  call is checked as a whole, so no part of it is sent (#1017).
+
+### Tests
+
+* `tests/test_lean_properties.py` checks python-snap7 against properties proved in the
+  [lean-s7](https://github.com/gijzelaerr/lean-s7) model: chunked `read_area()` and `write_area()` requests cover the
+  range in order without gaps or overlap and stay within the PDU budget, counter and timer chunks advance by numbers,
+  and the util getters and setters round trip at any offset without touching other bytes (#1016).
 
 ### Tests
 
