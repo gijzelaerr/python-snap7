@@ -1102,11 +1102,14 @@ class Client(ClientMixin):
         # Dict list path -- use optimizer for 2+ items
         dict_items = cast(List[dict[str, Any]], items)
 
-        # Reject every out-of-range item before the first read is sent.
+        # Reject every out-of-range item before the first read is sent. The optimizer
+        # addresses every item, timers and counters included, as bytes, so check
+        # items under the rule of the requests that will actually be built.
+        optimized = len(dict_items) > 1 and self.use_optimizer
         for dict_item in dict_items:
-            self._check_item_range(dict_item["area"], dict_item["start"], dict_item["size"])
+            self._check_item_range(dict_item["area"], dict_item["start"], dict_item["size"], WordLen.Byte if optimized else None)
 
-        if len(dict_items) <= 1 or not self.use_optimizer:
+        if not optimized:
             # Single item or optimizer disabled: no optimization needed
             results: list[bytearray] = []
             for dict_item in dict_items:

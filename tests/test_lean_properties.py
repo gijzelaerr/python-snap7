@@ -420,6 +420,24 @@ def test_optimized_multi_var_read_checks_every_item_before_sending() -> None:
         assert peer.requests == []
 
 
+def test_optimized_multi_var_read_checks_counters_as_the_optimizer_sends_them() -> None:
+    """The optimizer addresses every item as bytes, counters included, so the up-front check uses
+    the byte rule there: a counter number that fits as an element number but not as a byte
+    address is rejected before anything is sent, with the error of the request that would be built.
+    """
+    peer = _read_peer(Area.DB, 0, 1)
+    client = client_for(peer, False, 240)
+    assert isinstance(client, Client)
+    client.use_optimizer = True
+    items = [
+        {"area": Area.DB, "db_number": 1, "start": 0, "size": 4},
+        {"area": Area.CT, "db_number": 0, "start": OUT_OF_RANGE_START, "size": 1},
+    ]
+    with pytest.raises(ValueError, match="byte address"):
+        client.read_multi_vars(items)
+    assert peer.requests == []
+
+
 def test_ctypes_multi_var_read_checks_every_item_before_sending() -> None:
     """The ctypes form of a multi-variable read is checked as a whole too: nothing is sent."""
     peer = _read_peer(Area.DB, 0, 1)
