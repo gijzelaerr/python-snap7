@@ -185,7 +185,7 @@ def demo(port: int, refresh: float, plain: bool) -> None:
     default="bytes",
     help="Data type to read.",
 )
-@click.option("--bit", type=int, default=0, help="Bit offset (only for bool type).")
+@click.option("--bit", type=click.IntRange(0, 7), default=0, help="Bit offset (only for bool type).")
 @click.option("--rack", type=int, default=0, help="PLC rack number.")
 @click.option("--slot", type=int, default=1, help="PLC slot number.")
 @click.option("--port", type=int, default=102, help="PLC TCP port.")
@@ -226,7 +226,7 @@ def read(host: str, db: int, offset: int, size: Optional[int], data_type: str, b
     help="Data type to write.",
 )
 @click.option("--value", required=True, type=str, help="Value to write.")
-@click.option("--bit", type=int, default=0, help="Bit offset (only for bool type).")
+@click.option("--bit", type=click.IntRange(0, 7), default=0, help="Bit offset (only for bool type).")
 @click.option("--rack", type=int, default=0, help="PLC rack number.")
 @click.option("--slot", type=int, default=1, help="PLC slot number.")
 @click.option("--port", type=int, default=102, help="PLC TCP port.")
