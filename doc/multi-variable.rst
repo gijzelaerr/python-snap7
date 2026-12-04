@@ -77,6 +77,8 @@ Limits and tuning
 
 * The read optimizer is experimental. Set ``client.use_optimizer = False`` to
   read each item with its own request instead. See :doc:`API/optimizer`.
+  Counter (``Area.CT``) and timer (``Area.TM``) items are never optimized:
+  each is read with its own request, and ``size`` counts counters or timers.
 * When a read needs more than one PDU, ``Client`` sends up to
   ``client.max_parallel`` requests before it reads the replies. See
   :doc:`thread-safety`.

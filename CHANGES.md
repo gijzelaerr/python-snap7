@@ -24,6 +24,11 @@ Unreleased
   also applies to `Row`/`DB` `BOOL` fields such as `"10.8"`, to `db_read_bool()` and `db_write_bool()`, which now
   check before they read from the PLC, to `BOOL` tags such as `DB1.DBX0.8:BOOL`, which now fail when parsed, and to
   the CLI's `--bit` option (#1018).
+* `Client.read_multi_vars()` with the read optimizer on (two or more dict items) now reads counter (`Area.CT`) and
+  timer (`Area.TM`) items on their own with `read_area()`, so `size` counts counters or timers as it does with the
+  optimizer off. Before, the optimizer requested them as bytes at byte offset `start`, which returned the wrong data
+  (half the bytes, from the wrong place), and the 24-bit address check used the byte rule for them. Results keep the
+  order of the items (#1020).
 * `Client.read_multi_vars()` now reads each ctypes `S7DataItem` with its `WordLen`, as native Snap7 does: `Start` is
   a bit address for `WordLen.Bit`, and `Amount` counts elements of the word length, so a `WordLen.Word` item with
   `Amount` 2 fills four bytes of `pData`. Before, every item was read as `Amount` bytes from byte `Start`, and the

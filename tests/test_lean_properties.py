@@ -421,10 +421,10 @@ def test_optimized_multi_var_read_checks_every_item_before_sending() -> None:
         assert peer.requests == []
 
 
-def test_optimized_multi_var_read_checks_counters_as_the_optimizer_sends_them() -> None:
-    """The optimizer addresses every item as bytes, counters included, so the up-front check uses
-    the byte rule there: a counter number that fits as an element number but not as a byte
-    address is rejected before anything is sent, with the error of the request that would be built.
+def test_optimized_multi_var_read_checks_counters_as_element_numbers() -> None:
+    """The optimizer leaves counters and timers out and reads them as elements, so the up-front
+    check uses the element rule for them: a counter whose last number does not fit the address
+    field is rejected before anything is sent, with the error of the request that would be built.
     """
     peer = _read_peer(Area.DB, 0, 1)
     client = client_for(peer, False, 240)
@@ -432,11 +432,57 @@ def test_optimized_multi_var_read_checks_counters_as_the_optimizer_sends_them() 
     client.use_optimizer = True
     items = [
         {"area": Area.DB, "db_number": 1, "start": 0, "size": 4},
-        {"area": Area.CT, "db_number": 0, "start": OUT_OF_RANGE_START, "size": 1},
+        {"area": Area.MK, "db_number": 0, "start": 0, "size": 4},
+        {"area": Area.CT, "db_number": 0, "start": MAX_WIRE_ADDRESS, "size": 2},
     ]
-    with pytest.raises(ValueError, match="byte address"):
+    with pytest.raises(ValueError, match="element number"):
         client.read_multi_vars(items)
     assert peer.requests == []
+
+
+def test_optimized_multi_var_read_sends_counters_and_timers_as_elements() -> None:
+    """A counter number that fits as an element number but not as a byte address is read, with the
+    counter word length; the byte-addressed items still go through the optimizer.
+    """
+    requests: list[bytes] = []
+
+    def reply(request: bytes) -> tuple[bytes, bytes]:
+        requests.append(request)
+        count = request[11]
+        if count == 1:
+            length = int.from_bytes(request[16:18], "big")
+            width = 2 if request[15] in (WordLen.Counter, WordLen.Timer) else 1
+            payload = bytes(length * width)
+            header = (
+                b"\xff\x09" + struct.pack(">H", len(payload)) if width == 2 else b"\xff\x04" + struct.pack(">H", len(payload) * 8)
+            )
+            return b"\x04\x01", header + payload
+        data = b""
+        for i in range(count):
+            spec = request[12 + 12 * i : 24 + 12 * i]
+            payload = bytes(int.from_bytes(spec[4:6], "big"))
+            data += b"\xff\x04" + struct.pack(">H", len(payload) * 8) + payload
+            if i < count - 1 and len(payload) % 2:
+                data += b"\x00"
+        return bytes((0x04, count)), data
+
+    client = client_for(Peer(reply), False, 240)
+    assert isinstance(client, Client)
+    client.use_optimizer = True
+    client.multi_read_max_gap = 0
+    items = [
+        {"area": Area.DB, "db_number": 1, "start": 0, "size": 4},
+        {"area": Area.CT, "db_number": 0, "start": OUT_OF_RANGE_START, "size": 2},
+        {"area": Area.MK, "db_number": 0, "start": 0, "size": 3},
+        {"area": Area.TM, "db_number": 0, "start": 7, "size": 1},
+    ]
+    _, results = client.read_multi_vars(items)
+    assert [len(r) for r in results] == [4, 4, 3, 2]
+    singles = {(r[15], int.from_bytes(r[16:18], "big"), int.from_bytes(r[21:24], "big")) for r in requests if r[11] == 1}
+    assert singles == {(WordLen.Counter, 2, OUT_OF_RANGE_START), (WordLen.Timer, 1, 7)}
+    multi = [r for r in requests if r[11] > 1]
+    assert len(multi) == 1
+    assert {multi[0][12 + 12 * i + 8] for i in range(multi[0][11])} == {S7Area.DB, S7Area.MK}
 
 
 def test_ctypes_multi_var_read_checks_every_item_before_sending() -> None:
