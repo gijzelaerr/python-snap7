@@ -37,16 +37,25 @@ def _check_space(buffer: Buffer, byte_index: int, size: int) -> None:
         raise BufferTooShortError(f"{size} bytes at index {byte_index} do not fit in a buffer of {length} bytes")
 
 
+def _check_bit_index(bool_index: int) -> None:
+    """Raise :obj:`ValueError` unless ``bool_index`` names one of the 8 bits of a byte."""
+    if not 0 <= bool_index <= 7:
+        raise ValueError(f"Bit index must be 0-7, got {bool_index}")
+
+
 def get_bool(bytearray_: Buffer, byte_index: int, bool_index: int) -> bool:
     """Get the boolean value from location in bytearray
 
     Args:
         bytearray_: buffer data.
         byte_index: byte index to read from.
-        bool_index: bit index to read from.
+        bool_index: bit index to read from, 0 (least significant) to 7.
 
     Returns:
         True if the bit is 1, else 0.
+
+    Raises:
+        :obj:`ValueError`: if ``bool_index`` is not between 0 and 7.
 
     Examples:
         >>> buffer = bytearray([0b00000001])  # Only one byte length
@@ -54,6 +63,7 @@ def get_bool(bytearray_: Buffer, byte_index: int, bool_index: int) -> bool:
             True
     """
     _check_space(bytearray_, byte_index, 1)
+    _check_bit_index(bool_index)
     index_value = 1 << bool_index
     byte_value = bytearray_[byte_index]
     current_value = byte_value & index_value

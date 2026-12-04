@@ -138,6 +138,10 @@ class Tag:
     access_sequence: list[int] = field(default_factory=list)
     symbol_crc: int = 0
 
+    def __post_init__(self) -> None:
+        if self.datatype.upper() == "BOOL" and not 0 <= self.bit <= 7:
+            raise ValueError(f"Bit index must be 0-7, got {self.bit}")
+
     @property
     def is_symbolic(self) -> bool:
         """Whether this Tag uses symbolic (LID-based) access."""
