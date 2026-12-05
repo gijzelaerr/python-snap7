@@ -40,7 +40,7 @@ Unreleased
   counts counters or timers, two bytes each, and `Start` is the counter or timer number. Before, a counter or timer
   item with `WordLen.Byte` was sent with the byte transport size and a byte address, and `Amount` counted bytes;
   code that relied on that must halve `Amount`, or it now writes twice as many bytes from `pData`. A counter or timer
-  item with `WordLen` 0 is now accepted (#PR).
+  item with `WordLen` 0 is now accepted (#1021).
 
 ### Tests
 
