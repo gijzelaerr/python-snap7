@@ -245,6 +245,40 @@ def test_ctypes_writes_keep_type_and_all_elements(word_len: WordLen, payload: by
         assert int.from_bytes(peer.requests[0][26:28], "big") == expected_length
 
 
+@pytest.mark.parametrize(
+    "area,word_len",
+    [
+        (Area.CT, WordLen.Byte),
+        (Area.CT, WordLen.Counter),
+        (Area.TM, WordLen.Byte),
+        (Area.TM, 0),
+    ],
+    ids=["counter-as-byte", "counter", "timer-as-byte", "timer-without-word-length"],
+)
+def test_ctypes_counter_and_timer_writes_use_their_word_length(area: Area, word_len: int) -> None:
+    """As in native opWriteMultiVars, a CT or TM item is written as counters or timers whatever its
+    WordLen: Amount counts counters or timers (two bytes each) and Start is the element number.
+    """
+    peer = Peer(lambda _: (b"\x05\x01", b"\xff"))
+    client = client_for(peer, False)
+    assert isinstance(client, Client)
+    payload = b"\x01\x02\x03\x04"
+    buffer = (c_uint8 * len(payload))(*payload)
+    item = S7DataItem()
+    item.Area, item.DBNumber, item.Start = area, 0, 5
+    item.WordLen, item.Amount = word_len, 2
+    item.pData = cast(buffer, POINTER(c_uint8))
+    assert client.write_multi_vars([item]) == 0
+    expected = WordLen.Counter if area == Area.CT else WordLen.Timer
+    assert len(peer.requests) == 1
+    request = peer.requests[0]
+    assert request[15] == expected
+    assert int.from_bytes(request[16:18], "big") == 2
+    assert request[20] == area
+    assert int.from_bytes(request[21:24], "big") == 5
+    assert request[28:] == payload
+
+
 def test_word_writes_do_not_split_elements() -> None:
     peer = Peer(lambda _: (b"\x05\x01", b"\xff"))
     client = client_for(peer, False, 240)

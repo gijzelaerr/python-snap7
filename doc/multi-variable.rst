@@ -95,7 +95,8 @@ never sets the ``Result`` field of an item; errors raise exceptions instead.
 As in native Snap7, each item is read and written with its ``WordLen``:
 ``Start`` is a bit address for ``WordLen.Bit``, and ``Amount`` counts elements
 of the word length, so ``pData`` must hold ``Amount`` elements. Counter and
-timer items are always read as counters and timers.
+timer items are always read and written as counters and timers, two bytes
+each, whatever their ``WordLen``.
 ``AsyncClient`` does not accept it. Use ``read_tags`` or the dict form in new
 code.
 

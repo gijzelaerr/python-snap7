@@ -35,6 +35,12 @@ Unreleased
   24-bit address check followed that byte rule. Counter and timer items are still read as counters and timers,
   whatever their `WordLen`, as in native Snap7. Any other item with an invalid `WordLen` or a negative `Amount` now
   raises `ValueError` before anything is sent, as in `write_multi_vars()` (#1019).
+* `Client.write_multi_vars()` now writes ctypes `S7DataItem` counter (`Area.CT`) and timer (`Area.TM`) items as
+  counters and timers whatever their `WordLen`, as native Snap7 does and as `read_multi_vars()` reads them. `Amount`
+  counts counters or timers, two bytes each, and `Start` is the counter or timer number. Before, a counter or timer
+  item with `WordLen.Byte` was sent with the byte transport size and a byte address, and `Amount` counted bytes;
+  code that relied on that must halve `Amount`, or it now writes twice as many bytes from `pData`. A counter or timer
+  item with `WordLen` 0 is now accepted (#PR).
 
 ### Tests
 
