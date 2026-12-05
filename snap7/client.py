@@ -1369,14 +1369,21 @@ class Client(ClientMixin):
         Write multiple variables in a single request.
 
         Args:
-            items: List of item specifications with data
+            items: List of item specifications with data (dicts with ``area``,
+                ``start``, ``data``, and optionally ``db_number``) **or**
+                ``S7DataItem`` objects. As in native Snap7, an ``S7DataItem``
+                is written with its ``WordLen``: ``Amount`` counts elements of
+                that word length, so ``pData`` must hold ``Amount`` elements.
+                Counter (CT) and timer (TM) items are always written as
+                counters and timers, two bytes each, whatever their ``WordLen``.
 
         Returns:
             0 on success
 
         Raises:
-            ValueError: If more than MAX_VARS items are requested, or an item's
-                range does not fit the 24-bit S7 address field (checked for every
+            ValueError: If more than MAX_VARS items are requested, an
+                ``S7DataItem`` has an invalid ``WordLen`` or a negative
+                ``Amount``, or an item's range does not fit the 24-bit S7 address field (checked for every
                 item before any request is sent).
         """
         if not items:
@@ -1387,23 +1394,31 @@ class Client(ClientMixin):
 
         # Handle S7DataItem list (ctypes)
         if isinstance(items[0], S7DataItem):
-            # Reject every invalid item before the first write is sent.
+            # Reject every invalid item before the first write is sent. As in native
+            # Snap7 (opWriteMultiVars), counter and timer items always use the counter
+            # and timer word lengths, whatever their WordLen.
+            word_lens: list[WordLen] = []
             for s7_item in items:
                 if not isinstance(s7_item, S7DataItem):
                     raise TypeError("items must contain either only S7DataItem objects or only dictionaries")
+                if s7_item.Area == Area.CT:
+                    word_len = WordLen.Counter
+                elif s7_item.Area == Area.TM:
+                    word_len = WordLen.Timer
+                else:
+                    try:
+                        word_len = WordLen(s7_item.WordLen)
+                    except ValueError:
+                        raise ValueError(f"Invalid item word length: {s7_item.WordLen}") from None
                 if s7_item.Amount < 0:
                     raise ValueError("Item amount must be non-negative")
-                self._check_item_range(Area(s7_item.Area), s7_item.Start, s7_item.Amount, WordLen(s7_item.WordLen))
-            for s7_item in items:
-                if not isinstance(s7_item, S7DataItem):
-                    raise TypeError("items must contain either only S7DataItem objects or only dictionaries")
+                self._check_item_range(Area(s7_item.Area), s7_item.Start, s7_item.Amount, word_len)
+                word_lens.append(word_len)
+            for s7_item, word_len in zip(cast(List[S7DataItem], items), word_lens):
                 area = Area(s7_item.Area)
                 db_number = s7_item.DBNumber
                 start = s7_item.Start
-                word_len = WordLen(s7_item.WordLen)
                 size = S7DataTypes.get_size_bytes(S7WordLen(word_len), s7_item.Amount)
-                if s7_item.Amount < 0:
-                    raise ValueError("Item amount must be non-negative")
                 if size and not s7_item.pData:
                     raise ValueError("Write item requires a data pointer")
 

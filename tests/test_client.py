@@ -1109,7 +1109,9 @@ class TestClient(unittest.TestCase):
             item.WordLen = c_int32(wordlen.value)
             item.DBNumber = c_int32(1)
             item.Start = c_int32(0)
-            item.Amount = c_int32(4)
+            # Counter and timer items are written as counters and timers whatever
+            # their WordLen, so Amount 2 is two of them: four bytes, as for the DB item.
+            item.Amount = c_int32(4 if areas[i] == Area.DB else 2)
             data = (i + 1).to_bytes(1, byteorder="big") * 4
             array_class = c_uint8 * len(data)
             cdata = array_class.from_buffer_copy(data)
