@@ -4,6 +4,12 @@ CHANGES
 Unreleased
 ----------
 
+### Upgrading
+
+* python-snap7 now needs Python 3.11 or newer. Python 3.10 stopped receiving security fixes in October 2026, and the
+  fixed releases of `filelock`, a development dependency, no longer support it. On Python 3.10, pip keeps installing
+  3.7.0 (#1026).
+
 ### Bug fixes
 
 * `AsyncClient` no longer hangs on a PLC that has stopped reading. A send now waits at most the connection timeout
