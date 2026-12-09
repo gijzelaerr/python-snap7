@@ -10,7 +10,7 @@ Python wrapper around the `Snap7 <http://snap7.sourceforge.net/>`_ C library.
 As of version 3.0, the C library is no longer used, but the name is kept for
 backwards compatibility.
 
-The core package requires Python 3.10+ and has no runtime dependencies. It runs
+The core package requires Python 3.11+ and has no runtime dependencies. It runs
 on Windows, macOS, and Linux. Optional features such as serial PPI, PROFINET
 discovery, and the command-line tools have separate extras; see
 :doc:`installation`.

@@ -4,6 +4,12 @@ CHANGES
 Unreleased
 ----------
 
+### Upgrading
+
+* python-snap7 now needs Python 3.11 or newer. Python 3.10 stopped receiving security fixes in October 2026, and the
+  fixed releases of `filelock`, a development dependency, no longer support it. On Python 3.10, pip keeps installing
+  3.7.0 (#PRNUM).
+
 ### Bug fixes
 
 * `as_upload()`, `as_full_upload()` and `as_list_blocks_of_type()` now contact the PLC. Since 3.0.0 they returned 0

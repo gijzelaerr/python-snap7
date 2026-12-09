@@ -20,7 +20,7 @@ python-snap7
 python-snap7 is a pure-Python library for communicating with Siemens S7 PLCs
 using the classic S7 protocol. It supports S7-300 and S7-400 controllers, as
 well as S7-1200 and S7-1500 controllers with PUT/GET access enabled. It
-supports Python 3.10+ on Windows, Linux, and macOS without native dependencies.
+supports Python 3.11+ on Windows, Linux, and macOS without native dependencies.
 
 S7-1200 and S7-1500
 ===================

@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project Overview
 
 Python-snap7 is a pure Python library for the classic Siemens S7 protocol (S7-300/400, and PUT/GET access on
-S7-1200/1500). It supports Python 3.10–3.14 on Windows, Linux, and macOS without native dependencies.
+S7-1200/1500). It supports Python 3.11–3.14 on Windows, Linux, and macOS without native dependencies.
 
 S7CommPlus support (S7-1200/1500 without PUT/GET) lives in the separate
 [`s7commplus`](https://github.com/gijzelaerr/s7commplus) repository. Do not add S7CommPlus code here.
@@ -55,7 +55,7 @@ mypy snap7 s7 tests example                 # strict mode
 ruff check snap7 s7 tests example
 ruff format snap7 s7 tests example
 uv run pre-commit run --all-files           # run before every push
-tox                                         # mypy, lint, and py310–py314
+tox                                         # mypy, lint, and py311–py314
 ```
 
 The Makefile wraps the same commands (`make setup`, `make test`, `make mypy`, `make check`, `make format`).
