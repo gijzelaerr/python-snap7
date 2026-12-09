@@ -4,6 +4,7 @@ Uses the same Server fixture as test_client.py for integration tests.
 """
 
 import asyncio
+import socket
 import logging
 import struct
 from collections.abc import AsyncGenerator, Generator
@@ -13,7 +14,7 @@ import pytest
 import pytest_asyncio
 
 from snap7.async_client import AsyncClient, AsyncISOTCPConnection
-from snap7.error import S7ConnectionError
+from snap7.error import S7ConnectionError, S7TimeoutError
 from snap7.server import Server
 from snap7.type import Area, Parameter, SrvArea
 
@@ -546,3 +547,70 @@ async def test_read_force_table(client: AsyncClient) -> None:
     """read_force_table should return a list (possibly empty)."""
     result = await client.read_force_table()
     assert isinstance(result, list)
+
+
+async def _stalled_connection(timeout: float) -> tuple[AsyncISOTCPConnection, socket.socket, socket.socket]:
+    """A connection whose peer accepted it and never reads, so sends fill the buffers."""
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    port = listener.getsockname()[1]
+    conn = AsyncISOTCPConnection("127.0.0.1", port)
+    conn._reader, conn._writer = await asyncio.open_connection("127.0.0.1", port)
+    peer, _ = listener.accept()
+    conn.connected = True
+    conn.timeout = timeout
+    return conn, listener, peer
+
+
+@pytest.mark.asyncio
+async def test_send_to_peer_that_stops_reading_times_out() -> None:
+    """A send must end within the timeout and drop the connection, not hang."""
+    conn, listener, peer = await _stalled_connection(0.3)
+    try:
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+        with pytest.raises(S7TimeoutError):
+            for _ in range(200_000):
+                await asyncio.wait_for(conn.send_data(b"x" * 900), 10)
+        assert loop.time() - start < 10
+        assert not conn.connected
+        with pytest.raises(S7ConnectionError):
+            await conn.send_data(b"x")
+    finally:
+        await asyncio.wait_for(conn.disconnect(), 5)
+        peer.close()
+        listener.close()
+
+
+@pytest.mark.asyncio
+async def test_disconnect_with_unsent_data_returns() -> None:
+    """disconnect() must not wait for data a peer that stopped reading never takes."""
+    conn, listener, peer = await _stalled_connection(0.3)
+    try:
+        assert conn._writer is not None
+        # Queue data without draining it, as after a send the caller cancelled.
+        while conn._writer.transport.get_write_buffer_size() == 0:
+            conn._writer.write(b"x" * (1 << 20))
+            await asyncio.sleep(0.01)
+        conn._writer.write(b"x" * (64 << 20))
+        await asyncio.wait_for(conn.disconnect(), 5)
+        assert not conn.connected
+    finally:
+        peer.close()
+        listener.close()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_send_drops_the_connection() -> None:
+    """A send cancelled part-way may leave half a frame queued: the connection must not be reused."""
+    conn, listener, peer = await _stalled_connection(30)
+    try:
+        with pytest.raises(asyncio.TimeoutError):
+            for _ in range(200_000):
+                await asyncio.wait_for(conn.send_data(b"x" * 900), 0.3)
+        assert not conn.connected
+    finally:
+        await asyncio.wait_for(conn.disconnect(), 5)
+        peer.close()
+        listener.close()
