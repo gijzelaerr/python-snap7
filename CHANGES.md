@@ -10,7 +10,7 @@ Unreleased
   for the data to leave, then raises `S7TimeoutError` and drops the connection; before, it waited forever. A send that
   the caller cancels part-way also drops the connection, since part of a request may still be queued. `disconnect()`
   now returns even when unsent data is queued: it drops the connection instead of waiting for the data to drain.
-  Found while adding the same bound to lean-s7 (gijzelaerr/lean-s7#26) (#PRNUM).
+  Found while adding the same bound to lean-s7 (gijzelaerr/lean-s7#26) (#1025).
 * `as_upload()`, `as_full_upload()` and `as_list_blocks_of_type()` now contact the PLC. Since 3.0.0 they returned 0
   without doing anything. Like the other `as_*` methods they finish before they return. If the result does not fit in
   the buffer, `as_upload()` and `as_list_blocks_of_type()` store what fits and raise `S7Error` with code `0x02100000`
