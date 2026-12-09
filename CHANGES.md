@@ -1,8 +1,8 @@
 CHANGES
 ========
 
-Unreleased
-----------
+3.8.0
+-----
 
 ### Upgrading
 
@@ -52,13 +52,6 @@ Unreleased
   item with `WordLen.Byte` was sent with the byte transport size and a byte address, and `Amount` counted bytes;
   code that relied on that must halve `Amount`, or it now writes twice as many bytes from `pData`. A counter or timer
   item with `WordLen` 0 is now accepted (#1021).
-
-### Tests
-
-* `tests/test_lean_properties.py` checks python-snap7 against properties proved in the
-  [lean-s7](https://github.com/gijzelaerr/lean-s7) model: chunked `read_area()` and `write_area()` requests cover the
-  range in order without gaps or overlap and stay within the PDU budget, counter and timer chunks advance by numbers,
-  and the util getters and setters round trip at any offset without touching other bytes (#1016).
 
 ### Tests
 
