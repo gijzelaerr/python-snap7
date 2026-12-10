@@ -1502,6 +1502,36 @@ def test_multi_item_write_reports_per_item_errors() -> None:
 
 
 @pytest.mark.server
+@pytest.mark.parametrize(
+    ("db_number", "start", "return_code"),
+    [
+        (1, 2, 0x05),  # crosses the end of the area
+        (1, 4, 0x05),  # starts at the end of the area
+        (9, 0, 0x0A),  # area not registered
+    ],
+)
+def test_single_item_write_refused_at_item_level_without_writing(db_number: int, start: int, return_code: int) -> None:
+    """A refused single-item write changes nothing and reports the item code, as a multi-item write does.
+
+    Before, a write that crossed the end of the area stored the bytes that fit and then answered with header
+    error 0x8404, so the client saw a failed write that had changed the DB.
+    """
+    server = Server()
+    buffer = bytearray(4)
+    server.register_area(SrvArea.DB, 1, buffer)
+    server.clear_events()
+
+    request = server.protocol.build_write_request(S7Area.DB, db_number, start, S7WordLen.BYTE, b"\x11\x22\x33\x44")
+    response = server._process_request(request, ("127.0.0.1", 12345))
+
+    assert buffer == bytearray(4)
+    assert response is not None
+    assert response[10:12] == b"\x00\x00"  # no header error
+    assert response[12:] == bytes([S7Function.WRITE_AREA, 1, return_code])
+    assert not server.pick_event()
+
+
+@pytest.mark.server
 def test_read_only_area_refuses_single_item_write_at_item_level() -> None:
     """A write to a read-only area gets item code 0x03 and no header error.
 
