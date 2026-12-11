@@ -1720,3 +1720,8 @@ if __name__ == "__main__":
 def test_get_string_short_buffer_raises(func, data) -> None:  # type: ignore[no-untyped-def]
     with pytest.raises(ValueError):
         func(data, 0)
+
+
+def test_get_string_oversized_length_message() -> None:
+    with pytest.raises(TypeError, match=r"String contains 5 chars, but max\. 3 chars are expected"):
+        get_string(bytearray([3, 5, 65, 66, 67, 68, 69]), 0)
