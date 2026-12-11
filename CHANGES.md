@@ -1,6 +1,16 @@
 CHANGES
 ========
 
+Unreleased
+----------
+
+### Bug fixes
+
+* The server no longer changes an area on a single-item write it refuses. A write that crossed the end of the area
+  stored the bytes that fit and then answered with header error `0x8404`. Like a multi-item write, and like a real
+  CPU, a single-item write is now all or nothing and is refused with an item return code and no header error: `0x05`
+  when it does not fit the area and `0x0A` when the area is not registered. The client still raises `S7ProtocolError` (#1028).
+
 3.8.0
 -----
 

@@ -1101,18 +1101,12 @@ class Server:
 
             area, db_number, start, count, write_data = addr_info
 
-            # A read-only area refuses the write at item level, with no header
-            # error, as a real S7-1200 does for a write-protected DB.
-            read_only = (area, db_number) in self._read_only_areas
-            if read_only:
-                logger.warning(f"Write to read-only area {area}#{db_number} refused")
-            else:
-                # Write data to registered memory area
-                success = self._write_to_memory_area(area, db_number, start, write_data)
-                if not success:
-                    return self._build_error_response(request, 0x8404)  # Area not found or write error
+            # Every refusal is an item return code with no header error, as on a
+            # real CPU: 0x03 for a read-only area, 0x05 for a range outside the
+            # area and 0x0A for an unregistered one. Nothing is written unless
+            # the whole item fits.
+            return_code = self._write_item_to_memory_area(area, db_number, start, write_data)
 
-            # Build successful response with error bytes
             header = struct.pack(
                 ">BBHHHHBB",
                 0x32,  # Protocol ID
@@ -1132,22 +1126,17 @@ class Server:
                 0x01,  # Item count
             )
 
-            # Data section (write response)
-            if read_only:
-                return header + parameters + bytes((_ITEM_ACCESS_NOT_ALLOWED,))
+            if return_code == 0xFF:
+                self._emit_event(
+                    EVC_DATA_WRITE,
+                    param1=self._event_area(area),
+                    param2=db_number,
+                    param3=start,
+                    param4=len(write_data),
+                    sender=self._event_sender(client_address),
+                )
 
-            data_section = b"\xff"  # Success return code
-
-            self._emit_event(
-                EVC_DATA_WRITE,
-                param1=self._event_area(area),
-                param2=db_number,
-                param3=start,
-                param4=len(write_data),
-                sender=self._event_sender(client_address),
-            )
-
-            return header + parameters + data_section
+            return header + parameters + bytes((return_code,))
 
         except Exception as e:
             logger.error(f"Error handling write request: {e}")
@@ -1368,55 +1357,6 @@ class Server:
         except Exception as e:
             logger.error(f"Error writing to memory area: {e}")
             return 0x01
-
-    def _write_to_memory_area(self, area: S7Area, db_number: int, start: int, write_data: bytearray) -> bool:
-        """
-        Write data to registered memory area.
-
-        Args:
-            area: Memory area to write to
-            db_number: DB number (for DB areas)
-            start: Start offset
-            write_data: Data to write
-
-        Returns:
-            True if write succeeded, False otherwise
-        """
-        try:
-            area_key = (area, db_number)
-
-            if area_key not in self.memory_areas:
-                logger.warning(f"Memory area {area}#{db_number} not registered for write")
-                return False
-
-            # Write to area data with thread safety
-            with self.area_locks[area_key]:
-                area_data = self.memory_areas[area_key]
-
-                # Check bounds
-                if start >= len(area_data):
-                    logger.warning(f"Write start address {start} beyond area size {len(area_data)}")
-                    return False
-
-                # Calculate write range
-                end = min(start + len(write_data), len(area_data))
-                actual_write_len = end - start
-
-                # Write the data
-                area_data[start:end] = write_data[:actual_write_len]
-
-                logger.debug(f"Wrote {actual_write_len} bytes to {area}#{db_number} at offset {start}")
-
-                # If we didn't write all data due to bounds, return error
-                if actual_write_len < len(write_data):
-                    logger.warning(f"Only wrote {actual_write_len} of {len(write_data)} bytes due to area bounds")
-                    return False
-
-                return True
-
-        except Exception as e:
-            logger.error(f"Error writing to memory area: {e}")
-            return False
 
     def _parse_request(self, pdu: bytes) -> Dict[str, Any]:
         """
