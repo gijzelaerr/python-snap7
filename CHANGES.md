@@ -10,6 +10,10 @@ Unreleased
   stored the bytes that fit and then answered with header error `0x8404`. Like a multi-item write, and like a real
   CPU, a single-item write is now all or nothing and is refused with an item return code and no header error: `0x05`
   when it does not fit the area and `0x0A` when the area is not registered. The client still raises `S7ProtocolError` (#1028).
+* The server now reads and writes BIT items as single bits. It turned a BIT item's bit address into a byte address and
+  dropped the bit number, so a BIT read returned the whole byte and a BIT write put the 0 or 1 into the whole byte,
+  which also cleared or set the other seven bits. A BIT read now returns 0 or 1 with transport size BIT, and a BIT write
+  changes only that bit, in single-item and multi-item requests (#1029).
 
 3.8.0
 -----
