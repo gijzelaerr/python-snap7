@@ -260,7 +260,7 @@ def get_string(bytearray_: Buffer, byte_index: int, encoding: str = "latin-1") -
         logger.error("The string is too big for the size encountered in specification")
         logger.error("WRONG SIZED STRING ENCOUNTERED")
         raise TypeError(
-            "String contains {str_length} chars, but max. {max_string_size} chars are expected or is "
+            f"String contains {str_length} chars, but max. {max_string_size} chars are expected or is "
             "larger than 254. Bytearray doesn't seem to be a valid string."
         )
     if byte_index + 2 + str_length > len(bytearray_):
