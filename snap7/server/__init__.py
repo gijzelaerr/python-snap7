@@ -900,6 +900,9 @@ class Server:
             area, db_number, start, count = addr_info
 
             return_code, read_data = self._read_from_memory_area(area, db_number, start, count)
+            is_bit = params.get("address_spec", {}).get("word_len") == S7WordLen.BIT
+            if is_bit and return_code == 0xFF:
+                read_data = self._bit_value(read_data, params["address_spec"])
 
             data_len = 4 + len(read_data)
 
@@ -917,8 +920,12 @@ class Server:
 
             parameters = struct.pack(">BB", S7Function.READ_AREA, 0x01)
 
-            transport_size = 0x04 if return_code == 0xFF else 0x00
-            data_section = struct.pack(">BBH", return_code, transport_size, len(read_data) * 8) + read_data
+            if return_code != 0xFF:
+                transport_size = 0x00
+            else:
+                transport_size = 0x03 if is_bit else 0x04
+            data_length = len(read_data) if is_bit else len(read_data) * 8
+            data_section = struct.pack(">BBH", return_code, transport_size, data_length) + read_data
 
             if return_code == 0xFF:
                 self._emit_event(
@@ -968,7 +975,11 @@ class Server:
 
             return_code, read_data = self._read_from_memory_area(area, db_number, start, byte_count)
             if return_code == 0xFF:
-                data_parts.extend(struct.pack(">BBH", 0xFF, 0x04, len(read_data) * 8))
+                if word_len == S7WordLen.BIT:
+                    read_data = self._bit_value(read_data, addr)
+                    data_parts.extend(struct.pack(">BBH", 0xFF, 0x03, len(read_data)))
+                else:
+                    data_parts.extend(struct.pack(">BBH", 0xFF, 0x04, len(read_data) * 8))
                 data_parts.extend(read_data)
                 # Fill byte for even alignment (not after last item)
                 if i < item_count - 1 and len(read_data) % 2 != 0:
@@ -1105,7 +1116,12 @@ class Server:
             # real CPU: 0x03 for a read-only area, 0x05 for a range outside the
             # area and 0x0A for an unregistered one. Nothing is written unless
             # the whole item fits.
-            return_code = self._write_item_to_memory_area(area, db_number, start, write_data)
+            address_spec = params.get("address_spec", {})
+            if address_spec.get("word_len") == S7WordLen.BIT:
+                bit = address_spec.get("bit", 0)
+                return_code = self._write_bit_to_memory_area(area, db_number, start, bit, write_data)
+            else:
+                return_code = self._write_item_to_memory_area(area, db_number, start, write_data)
 
             header = struct.pack(
                 ">BBHHHHBB",
@@ -1178,7 +1194,11 @@ class Server:
             area = addr.get("area", S7Area.DB)
             db_number = addr.get("db_number", 0)
             start = addr.get("start", 0)
-            return_code = self._write_item_to_memory_area(area, db_number, start, bytearray(write_data))
+            if addr.get("word_len") == S7WordLen.BIT:
+                bit = addr.get("bit", 0)
+                return_code = self._write_bit_to_memory_area(area, db_number, start, bit, bytearray(write_data))
+            else:
+                return_code = self._write_item_to_memory_area(area, db_number, start, bytearray(write_data))
             return_codes.append(return_code)
             if return_code == 0xFF:
                 self._emit_event(
@@ -1319,6 +1339,39 @@ class Server:
         except Exception as e:
             logger.error(f"Error parsing write address: {e}")
             return None
+
+    @staticmethod
+    def _bit_value(read_data: bytearray, address_spec: Dict[str, Any]) -> bytearray:
+        return bytearray([(read_data[0] >> address_spec.get("bit", 0)) & 0x01])
+
+    def _write_bit_to_memory_area(self, area: S7Area, db_number: int, start: int, bit: int, write_data: bytearray) -> int:
+        area_key = (area, db_number)
+
+        if area_key not in self.memory_areas:
+            logger.warning(f"Memory area {area}#{db_number} not registered for write")
+            return 0x0A
+
+        if area_key in self._read_only_areas:
+            logger.warning(f"Write to read-only area {area}#{db_number} refused")
+            return _ITEM_ACCESS_NOT_ALLOWED
+
+        if not write_data:
+            return 0x07
+
+        with self.area_locks[area_key]:
+            area_data = self.memory_areas[area_key]
+
+            if start < 0 or start >= len(area_data):
+                logger.warning(f"Bit write at byte {start} is outside area size {len(area_data)}")
+                return 0x05
+
+            if write_data[0] & 0x01:
+                area_data[start] |= 1 << bit
+            else:
+                area_data[start] &= ~(1 << bit) & 0xFF
+
+            logger.debug(f"Wrote bit {start}.{bit} of {area}#{db_number}")
+            return 0xFF
 
     def _write_item_to_memory_area(self, area: S7Area, db_number: int, start: int, write_data: bytearray) -> int:
         """
@@ -1592,9 +1645,6 @@ class Server:
             # Convert bit address to byte address
             if word_len in (S7WordLen.TIMER, S7WordLen.COUNTER):
                 start_address = address * 2  # Backing memory stores two bytes per element.
-            elif word_len == S7WordLen.BIT:
-                byte_addr = address // 8
-                start_address = byte_addr
             else:
                 start_address = address // 8  # Convert bit address to byte address
 
@@ -1602,6 +1652,7 @@ class Server:
                 "area": S7Area(area_code),
                 "db_number": db_number,
                 "start": start_address,
+                "bit": address % 8 if word_len == S7WordLen.BIT else 0,
                 "count": count,
                 "word_len": word_len,
                 "spec_type": spec_type,

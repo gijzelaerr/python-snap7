@@ -18,7 +18,7 @@ from snap7.error import S7ConnectionError, S7ProtocolError, error_text, server_e
 from snap7.s7protocol import S7Function, S7PDUType
 from snap7.server import EVC_DATA_READ, EVC_DATA_WRITE, EVC_SERVER_STARTED, EVC_SERVER_STOPPED, Server, ServerISOConnection
 from snap7.szl import parse_cpu_state_szl
-from snap7.type import S7SZL, Block, Parameter, SrvArea, SrvEvent, mkEvent, mkLog
+from snap7.type import S7SZL, Area, Block, Parameter, SrvArea, SrvEvent, WordLen, mkEvent, mkLog
 
 logging.basicConfig(level=logging.WARNING)
 
@@ -1614,6 +1614,106 @@ def test_client_write_to_read_only_area() -> None:
         assert client.db_read(1, 0, 4) == bytearray([7, 8, 9, 10])
         buffer[0] = 42  # the server side can still change the data
         assert client.db_read(1, 0, 1) == bytearray([42])
+    finally:
+        client.disconnect()
+        server.stop()
+        server.destroy()
+
+
+@pytest.mark.server
+def test_bit_read_returns_only_that_bit() -> None:
+    server = Server()
+    server.register_area(SrvArea.DB, 1, bytearray([0b0000_0101]))
+
+    for bit, expected in enumerate([1, 0, 1, 0, 0, 0, 0, 0]):
+        request = server.protocol.build_read_request(S7Area.DB, 1, bit, S7WordLen.BIT, 1)
+        response = server._process_request(request, ("127.0.0.1", 12345))
+        assert response is not None
+        assert response[14:] == bytes([0xFF, 0x03, 0x00, 0x01, expected])
+
+
+@pytest.mark.server
+def test_bit_write_changes_only_that_bit() -> None:
+    server = Server()
+    buffer = bytearray([0b0000_0011, 0b1111_1111])
+    server.register_area(SrvArea.DB, 1, buffer)
+
+    for address, value in [(1, 0), (7, 1), (8 + 4, 0)]:
+        request = server.protocol.build_write_request(S7Area.DB, 1, address, S7WordLen.BIT, bytes([value]))
+        response = server._process_request(request, ("127.0.0.1", 12345))
+        assert response is not None
+        assert response[12:] == bytes([S7Function.WRITE_AREA, 1, 0xFF])
+
+    assert buffer == bytearray([0b1000_0001, 0b1110_1111])
+
+
+@pytest.mark.server
+def test_bit_write_to_read_only_area_is_refused() -> None:
+    server = Server()
+    buffer = bytearray([0b0000_0011])
+    server.register_area(SrvArea.DB, 1, buffer, read_only=True)
+
+    request = server.protocol.build_write_request(S7Area.DB, 1, 0, S7WordLen.BIT, b"\x00")
+    response = server._process_request(request, ("127.0.0.1", 12345))
+
+    assert response is not None
+    assert response[12:] == bytes([S7Function.WRITE_AREA, 1, 0x03])
+    assert buffer == bytearray([0b0000_0011])
+
+
+@pytest.mark.server
+@pytest.mark.parametrize("db_number,address,return_code", [(1, 8, 0x05), (2, 0, 0x0A)], ids=["past-end", "unregistered"])
+def test_refused_bit_write_reports_item_code_without_writing(db_number: int, address: int, return_code: int) -> None:
+    server = Server()
+    buffer = bytearray([0b0000_0011])
+    server.register_area(SrvArea.DB, 1, buffer)
+    server.clear_events()
+
+    request = server.protocol.build_write_request(S7Area.DB, db_number, address, S7WordLen.BIT, b"\x00")
+    response = server._process_request(request, ("127.0.0.1", 12345))
+
+    assert buffer == bytearray([0b0000_0011])
+    assert response is not None
+    assert response[10:12] == b"\x00\x00"
+    assert response[12:] == bytes([S7Function.WRITE_AREA, 1, return_code])
+    assert not server.pick_event()
+
+
+@pytest.mark.server
+def test_multi_item_bit_read_and_write() -> None:
+    server = Server()
+    buffer = bytearray([0b0000_0100])
+    server.register_area(SrvArea.DB, 1, buffer)
+    specs = b"".join(S7DataTypes.encode_address(S7Area.DB, 1, bit, S7WordLen.BIT, 1) for bit in (0, 2))
+
+    params = struct.pack(">BB", S7Function.WRITE_AREA, 2) + specs
+    data = struct.pack(">BBHBx", 0x00, 0x03, 1, 1) + struct.pack(">BBHB", 0x00, 0x03, 1, 0)
+    header = struct.pack(">BBHHHH", 0x32, S7PDUType.REQUEST, 0, 1, len(params), len(data))
+    response = server._process_request(header + params + data, ("127.0.0.1", 12345))
+    assert response is not None
+    assert response[14:] == b"\xff\xff"
+    assert buffer == bytearray([0b0000_0001])
+
+    params = struct.pack(">BB", S7Function.READ_AREA, 2) + specs
+    header = struct.pack(">BBHHHH", 0x32, S7PDUType.REQUEST, 0, 2, len(params), 0)
+    response = server._process_request(header + params, ("127.0.0.1", 12345))
+    assert response is not None
+    assert response[14:] == struct.pack(">BBHBx", 0xFF, 0x03, 1, 1) + struct.pack(">BBHB", 0xFF, 0x03, 1, 0)
+
+
+@pytest.mark.server
+def test_client_bit_access() -> None:
+    server = Server()
+    buffer = bytearray([0b0000_0011])
+    server.register_area(SrvArea.DB, 1, buffer)
+    server.start(tcp_port=SERVER_PORT + 5)
+    client = Client()
+    try:
+        client.connect(ip, 0, 1, SERVER_PORT + 5)
+        assert client.read_area(Area.DB, 1, 1, 1, WordLen.Bit) == bytearray([1])
+        assert client.read_area(Area.DB, 1, 2, 1, WordLen.Bit) == bytearray([0])
+        client.write_area(Area.DB, 1, 1, bytearray([0]), WordLen.Bit)
+        assert buffer == bytearray([0b0000_0001])
     finally:
         client.disconnect()
         server.stop()
