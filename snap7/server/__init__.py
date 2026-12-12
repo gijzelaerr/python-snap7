@@ -1930,13 +1930,14 @@ class Server:
             return bytes(data)
 
         # SZL 0x0011: Module identification (S7OrderCode)
-        # Record layout: Index(2) + MLFB(20) + Reserved(1) + V1(1) + V2(1) + V3(1) = 26 bytes
         elif szl_id == 0x0011:
-            mlfb = b"6ES7 315-2EH14-0AB0\x00".ljust(20, b"\x00")[:20]
-            record_len = 26
-            record = struct.pack(">H", 0x0001) + mlfb + struct.pack("BBBB", 0x00, 3, 3, 0)
-            header = struct.pack(">HH", record_len, 1)
-            return header + record
+            mlfb = b"6ES7 315-2EH14-0AB0".ljust(20, b" ")
+            records = [
+                struct.pack(">H", 0x0001) + mlfb + struct.pack(">HHH", 0x0000, 0x0001, 0x0000),
+                struct.pack(">H", 0x0006) + mlfb + struct.pack(">HHH", 0x0000, 0x0001, 0x0000),
+                struct.pack(">H", 0x0007) + b" " * 20 + struct.pack(">HBBBB", 0x0000, ord("V"), 3, 3, 0),
+            ]
+            return struct.pack(">HH", 28, len(records)) + b"".join(records)
 
         # SZL 0x0131: Communication parameters (S7CpInfo)
         elif szl_id == 0x0131:
