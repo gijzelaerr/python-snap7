@@ -14,6 +14,9 @@ Unreleased
   dropped the bit number, so a BIT read returned the whole byte and a BIT write put the 0 or 1 into the whole byte,
   which also cleared or set the other seven bits. A BIT read now returns 0 or 1 with transport size BIT, and a BIT write
   changes only that bit, in single-item and multi-item requests (#1029).
+* The server's SZL 0x0011 (module identification) now has the three records a real CPU sends: module (index
+  `0x0001`), hardware (`0x0006`) and firmware (`0x0007`, with the version). It had only the module record, so tools
+  that expect all three, such as nmap's `s7-info` script, failed against it (#1031).
 * The `TypeError` from `get_string` for a string longer than its declared maximum now shows the actual and maximum lengths instead of the literal `{str_length}` and `{max_string_size}` placeholders (#1030).
 
 3.8.0
