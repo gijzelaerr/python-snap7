@@ -829,6 +829,17 @@ class TestServerUserdataOperations(unittest.TestCase):
         szl = self.client.read_szl(0x0011, 0)
         self.assertGreater(szl.Header.LengthDR, 0)
 
+    def test_read_szl_0x0011_has_the_module_hardware_and_firmware_records(self) -> None:
+        szl = self.client.read_szl(0x0011, 0)
+        data = bytes(b & 0xFF for b in szl.Data[: szl.Header.LengthDR])
+        record_len, count = struct.unpack(">HH", data[:4])
+        records = [data[4 + i * record_len : 4 + (i + 1) * record_len] for i in range(count)]
+        self.assertEqual((28, 3), (record_len, count))
+        self.assertEqual([0x0001, 0x0006, 0x0007], [struct.unpack(">H", r[:2])[0] for r in records])
+        self.assertEqual(b"6ES7 315-2EH14-0AB0 ", records[0][2:22])
+        self.assertEqual(records[0][2:22], records[1][2:22])
+        self.assertEqual(b"V\x03\x03\x00", records[2][24:28])
+
     def test_parse_order_code_s71516f(self) -> None:
         """Parse a real S7-1516F dump — should use 0x0007 firmware, not 0x0081 boot loader.
 
