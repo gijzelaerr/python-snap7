@@ -6,6 +6,10 @@ Unreleased
 
 ### Bug fixes
 
+* `Logo.read()` and `Logo.write()` now refuse a malformed VM address instead of reading or writing somewhere else.
+  `parse_address` matched only the start of the address and parsed the number with `int()`, so `V10.3.4` was bit
+  `V10.3`, `VW1_0` was `VW10`, `V10 ` was `V10` and `V1\u0660` (a non-ASCII digit) was `V10`. It now accepts only
+  the whole address in ASCII digits, and every refusal raises `ValueError("Unknown address format: ...")` (#1038).
 * The server no longer changes an area on a single-item write it refuses. A write that crossed the end of the area
   stored the bytes that fit and then answered with header error `0x8404`. Like a multi-item write, and like a real
   CPU, a single-item write is now all or nothing and is refused with an item return code and no header error: `0x05`

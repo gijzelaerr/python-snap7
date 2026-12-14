@@ -191,6 +191,54 @@ class TestParseAddress(unittest.TestCase):
             parse_address("M10")
 
 
+# Addresses the old re.match + int() parsing accepted, each with what it made of it.
+MALFORMED_VM_ADDRESSES = [
+    "V10.3.4",  # trailing text after a bit address (was bit 83)
+    "V10.3 ",
+    "V10 ",  # whitespace that int() strips (was byte 10)
+    " V10",
+    "V10\n",
+    "VW1_0",  # an underscore that int() accepts (was word 10)
+    "VD1_0",
+    "V1_0",
+    "V1\u0660",  # a non-ASCII digit after an ASCII one (was byte 10)
+    "VW2\u0663",
+    "V10x",
+    "V10.8",
+    "V12345.1",
+    "V10.",
+    "V.1",
+    "VW",
+    "VD",
+    "V",
+    "VX10",
+    "v10",
+    "V+1",
+    "V-1",
+]
+
+
+@pytest.mark.parametrize("address", MALFORMED_VM_ADDRESSES)
+def test_malformed_vm_address_is_refused(address: str) -> None:
+    with pytest.raises(ValueError, match="Unknown address format"):
+        parse_address(address)
+
+
+@pytest.mark.parametrize(
+    ("address", "expected"),
+    [
+        ("V0", (0, WordLen.Byte)),
+        ("V0010", (10, WordLen.Byte)),
+        ("VW0", (0, WordLen.Word)),
+        ("VD850", (850, WordLen.DWord)),
+        ("V9999.7", (79999, WordLen.Bit)),
+        ("V00.1", (1, WordLen.Bit)),
+    ],
+)
+def test_well_formed_vm_address(address: str, expected: tuple[int, WordLen]) -> None:
+    assert parse_address(address) == expected
+
+
 # ---------------------------------------------------------------------------
 # Integration tests: Logo client against the built-in Server
 # ---------------------------------------------------------------------------

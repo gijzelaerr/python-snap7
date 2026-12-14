@@ -28,31 +28,23 @@ def parse_address(vm_address: str) -> tuple[int, WordLen]:
         Tuple of (start_address, word_length)
     """
     logger.debug(f"read, vm_address:{vm_address}")
-    if re.match(r"V[0-9]{1,4}\.[0-7]", vm_address):
+    # fullmatch with explicit ASCII digits: re.match accepted trailing text ("V10.3.4"), and
+    # int() accepted "_", surrounding whitespace and non-ASCII digits ("VW1_0", "V10 ").
+    if match := re.fullmatch(r"V([0-9]{1,4})\.([0-7])", vm_address):
         logger.info(f"read, Bit address: {vm_address}")
-        address = vm_address[1:].split(".")
-        # transform string to int
-        address_byte = int(address[0])
-        address_bit = int(address[1])
-        start = (address_byte * 8) + address_bit
+        start = int(match.group(1)) * 8 + int(match.group(2))
         return start, WordLen.Bit
-    elif re.match("V[0-9]+", vm_address):
-        # byte value
+    if match := re.fullmatch(r"V(W|D)?([0-9]+)", vm_address):
+        start = int(match.group(2))
+        if match.group(1) == "W":
+            logger.info(f"Word address: {vm_address}")
+            return start, WordLen.Word
+        if match.group(1) == "D":
+            logger.info(f"DWord address: {vm_address}")
+            return start, WordLen.DWord
         logger.info(f"Byte address: {vm_address}")
-        start = int(vm_address[1:])
         return start, WordLen.Byte
-    elif re.match("VW[0-9]+", vm_address):
-        # byte value
-        logger.info(f"Word address: {vm_address}")
-        start = int(vm_address[2:])
-        return start, WordLen.Word
-    elif re.match("VD[0-9]+", vm_address):
-        # byte value
-        logger.info(f"DWord address: {vm_address}")
-        start = int(vm_address[2:])
-        return start, WordLen.DWord
-    else:
-        raise ValueError("Unknown address format")
+    raise ValueError(f"Unknown address format: {vm_address!r}")
 
 
 class Logo(Client):
