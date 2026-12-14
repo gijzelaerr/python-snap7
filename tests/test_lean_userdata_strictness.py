@@ -166,3 +166,72 @@ async def test_async_block_list_accepts_constant_data_unit_reference() -> None:
         patch.object(client, "_send_receive", AsyncMock(side_effect=block_list_fragments(None))),
     ):
         assert await client.list_blocks_of_type(Block.OB, 100) == [1, 2, 3]
+
+
+def szl_fragments(changed_reference: int | None) -> list[dict[str, Any]]:
+    """Three SZL fragments, the third with another data-unit reference when given (``fragments-3-*-identity``)."""
+    protocol = S7Protocol()
+    first_reference = 0x81
+    references = [first_reference, first_reference, first_reference if changed_reference is None else changed_reference]
+    payloads = [b"\x00\x11\x00\x00" + b"\x01\x02", b"\x03\x04", b"\x05\x06"]
+    flags = [1, 1, 0]
+    return [
+        protocol.parse_response(
+            userdata_reply(
+                4,
+                1,
+                payload,
+                sequence_number=index + 1,
+                data_unit_reference=reference,
+                last_data_unit=flag,
+                reference=index + 1,
+            )
+        )
+        for index, (payload, reference, flag) in enumerate(zip(payloads, references, flags))
+    ]
+
+
+@pytest.mark.parametrize("changed_reference", [0x00, 0x82])
+def test_szl_refuses_fragment_with_another_data_unit_reference(changed_reference: int) -> None:
+    client = Client()
+    with (
+        patch.object(client, "get_connected", return_value=True),
+        patch.object(client, "_send_receive", side_effect=szl_fragments(changed_reference)),
+    ):
+        with pytest.raises(S7ProtocolError, match="data-unit reference"):
+            client.read_szl(0x0011, 0)
+
+
+def test_szl_accepts_constant_data_unit_reference() -> None:
+    client = Client()
+    with (
+        patch.object(client, "get_connected", return_value=True),
+        patch.object(client, "_send_receive", side_effect=szl_fragments(None)),
+    ):
+        szl = client.read_szl(0x0011, 0)
+    assert szl.Header.LengthDR == 6
+    assert bytes(szl.Data[:6]) == b"\x01\x02\x03\x04\x05\x06"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed_reference", [0x00, 0x82])
+async def test_async_szl_refuses_fragment_with_another_data_unit_reference(changed_reference: int) -> None:
+    client = AsyncClient()
+    with (
+        patch.object(client, "get_connected", return_value=True),
+        patch.object(client, "_send_receive", AsyncMock(side_effect=szl_fragments(changed_reference))),
+    ):
+        with pytest.raises(S7ProtocolError, match="data-unit reference"):
+            await client.read_szl(0x0011, 0)
+
+
+@pytest.mark.asyncio
+async def test_async_szl_accepts_constant_data_unit_reference() -> None:
+    client = AsyncClient()
+    with (
+        patch.object(client, "get_connected", return_value=True),
+        patch.object(client, "_send_receive", AsyncMock(side_effect=szl_fragments(None))),
+    ):
+        szl = await client.read_szl(0x0011, 0)
+    assert szl.Header.LengthDR == 6
+    assert bytes(szl.Data[:6]) == b"\x01\x02\x03\x04\x05\x06"
