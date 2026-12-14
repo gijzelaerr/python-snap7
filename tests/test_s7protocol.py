@@ -917,7 +917,7 @@ class TestSessionPassword:
         """Successful USERDATA response should not raise."""
         response: dict[str, Any] = {
             "parameters": {"error_code": 0, "group": 5, "subfunction": 1},
-            "data": {"return_code": 0xFF},
+            "data": {"return_code": 0xFF, "transport_size": 0x09},
         }
         self.proto.check_userdata_response(response)  # should not raise
 

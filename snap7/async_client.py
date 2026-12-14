@@ -1122,6 +1122,7 @@ class AsyncClient(ClientMixin):
         params = response.get("parameters", {})
         last_data_unit = params.get("last_data_unit", 0x00) if isinstance(params, dict) else 0x00
         sequence_number = params.get("sequence_number", 0) if isinstance(params, dict) else 0
+        data_unit_reference = params.get("data_unit_reference") if isinstance(params, dict) else None
         group = params.get("group", 0x03) if isinstance(params, dict) else 0x03
         subfunction = params.get("subfunction", 0x02) if isinstance(params, dict) else 0x02
 
@@ -1141,6 +1142,7 @@ class AsyncClient(ClientMixin):
             accumulated_data.extend(data_info.get("data", b"") if isinstance(data_info, dict) else b"")
 
             params = response.get("parameters", {})
+            self.protocol.check_data_unit_reference(params, data_unit_reference)
             last_data_unit = params.get("last_data_unit", 0x00) if isinstance(params, dict) else 0x00
             sequence_number = params.get("sequence_number", 0) if isinstance(params, dict) else 0
 
@@ -1436,6 +1438,7 @@ class AsyncClient(ClientMixin):
         params = response.get("parameters", {})
         last_data_unit = params.get("last_data_unit", 0x00) if isinstance(params, dict) else 0x00
         sequence_number = params.get("sequence_number", 0) if isinstance(params, dict) else 0
+        data_unit_reference = params.get("data_unit_reference") if isinstance(params, dict) else None
         group = params.get("group", 0x04) if isinstance(params, dict) else 0x04
         subfunction = params.get("subfunction", 0x01) if isinstance(params, dict) else 0x01
 
@@ -1456,6 +1459,7 @@ class AsyncClient(ClientMixin):
             accumulated_data.extend(fragment["data"])
 
             params = response.get("parameters", {})
+            self.protocol.check_data_unit_reference(params, data_unit_reference)
             last_data_unit = params.get("last_data_unit", 0x00) if isinstance(params, dict) else 0x00
             sequence_number = params.get("sequence_number", 0) if isinstance(params, dict) else 0
 
