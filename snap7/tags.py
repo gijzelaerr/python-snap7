@@ -291,9 +291,10 @@ class PLC4XTag(Tag):
         count = 1
         if len(parts) == 3 and parts[0].startswith("DB"):
             db_part, offset_part, type_part = parts
-            db_number = int(db_part[2:])
-            byte_offset, bit = _parse_offset(offset_part)
-            datatype, count = _parse_type(type_part)
+            db_number = _parse_number(db_part[2:], address)
+            byte_offset, bit = _parse_offset(offset_part, address)
+            datatype, count = _parse_type(type_part, address)
+            _check_bit(datatype, offset_part, address)
             return cls(
                 area=Area.DB,
                 db_number=db_number,
@@ -308,15 +309,16 @@ class PLC4XTag(Tag):
             raise ValueError(f"Invalid PLC4X tag address: {address}")
 
         addr_str, type_part = parts
-        datatype, count = _parse_type(type_part)
+        datatype, count = _parse_type(type_part, address)
 
         if addr_str.startswith("%"):
             addr_str = addr_str[1:]
 
         if addr_str.startswith("DB") and "." in addr_str:
             db_part, addr_part = addr_str.split(".", 1)
-            db_number = int(db_part[2:])
-            byte_offset, bit = _parse_db_address(addr_part)
+            db_number = _parse_number(db_part[2:], address)
+            byte_offset, bit = _parse_db_address(addr_part, address)
+            _check_bit(datatype, addr_part, address)
             return cls(
                 area=Area.DB,
                 db_number=db_number,
@@ -328,15 +330,18 @@ class PLC4XTag(Tag):
             )
 
         if addr_str.startswith("M"):
-            byte_offset, bit = _parse_simple_address(addr_str[1:])
+            byte_offset, bit = _parse_simple_address(addr_str[1:], address)
+            _check_bit(datatype, addr_str, address)
             return cls(area=Area.MK, db_number=0, byte_offset=byte_offset, bit=bit, datatype=datatype, count=count, name=name)
 
         if addr_str.startswith("I"):
-            byte_offset, bit = _parse_simple_address(addr_str[1:])
+            byte_offset, bit = _parse_simple_address(addr_str[1:], address)
+            _check_bit(datatype, addr_str, address)
             return cls(area=Area.PE, db_number=0, byte_offset=byte_offset, bit=bit, datatype=datatype, count=count, name=name)
 
         if addr_str.startswith("Q"):
-            byte_offset, bit = _parse_simple_address(addr_str[1:])
+            byte_offset, bit = _parse_simple_address(addr_str[1:], address)
+            _check_bit(datatype, addr_str, address)
             return cls(area=Area.PA, db_number=0, byte_offset=byte_offset, bit=bit, datatype=datatype, count=count, name=name)
 
         raise ValueError(f"Unsupported PLC4X tag address: {address}")
@@ -698,10 +703,10 @@ def _encode_scalar(datatype: str, buf: bytearray, offset: int, value: Any, bit: 
 # ---------------------------------------------------------------------------
 
 # DB form: DB<n>,<TYPECODE><OFFSET>[.<BIT or LENGTH>]
-_NODES7_DB_RE = re.compile(r"^DB(\d+),([A-Z]+)(\d+)(?:\.(\d+))?$")
+_NODES7_DB_RE = re.compile(r"^DB([0-9]+),([A-Z]+)([0-9]+)(?:\.([0-9]+))?\Z")
 
 # Area-shortcut form: <AREA>[TYPECODE]<OFFSET>[.<BIT or LENGTH>]
-_NODES7_AREA_RE = re.compile(r"^([MIQEA])([A-Z]*)(\d+)(?:\.(\d+))?$")
+_NODES7_AREA_RE = re.compile(r"^([MIQEA])([A-Z]*)([0-9]+)(?:\.([0-9]+))?\Z")
 
 # Ordered longest-first so multi-char codes match before single-char
 _NODES7_TYPECODES: list[tuple[str, str]] = [
@@ -831,40 +836,60 @@ def _render_nodes7(tag: Tag) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _parse_type(type_part: str) -> tuple[str, int]:
+def _parse_number(s: str, address: str = "") -> int:
+    """Parse a DB number, byte offset, bit, length or count: ASCII digits only.
+
+    ``int()`` alone would also take a sign (``-4``), digit separators (``1_0``),
+    surrounding spaces and non-ASCII digits, which are not addresses.
+    """
+    if not s or not all("0" <= c <= "9" for c in s):
+        raise ValueError(f"Invalid number {s!r} in tag address {address or s!r}")
+    return int(s)
+
+
+def _parse_type(type_part: str, address: str = "") -> tuple[str, int]:
     """Parse ``INT`` or ``INT[5]`` into (datatype, count)."""
     type_part = type_part.strip()
     if "[" in type_part and type_part.endswith("]"):
         base = type_part[: type_part.index("[")]
         if base.upper() in ("STRING", "WSTRING", "FSTRING"):
+            _parse_number(type_part[type_part.index("[") + 1 : -1], address or type_part)
             return type_part, 1  # STRING[20] is a scalar with size hint
-        count = int(type_part[type_part.index("[") + 1 : -1])
+        count = _parse_number(type_part[type_part.index("[") + 1 : -1], address or type_part)
+        if count < 1:
+            raise ValueError(f"Array count must be at least 1 in {address or type_part!r}")
         return base, count
     return type_part, 1
 
 
-def _parse_offset(s: str) -> tuple[int, int]:
+def _parse_offset(s: str, address: str = "") -> tuple[int, int]:
     """Parse ``10`` or ``10.5`` into (byte_offset, bit)."""
     if "." in s:
         b, bit = s.split(".")
-        return int(b), int(bit)
-    return int(s), 0
+        return _parse_number(b, address), _parse_number(bit, address)
+    return _parse_number(s, address), 0
 
 
-def _parse_db_address(s: str) -> tuple[int, int]:
+def _check_bit(datatype: str, addr_part: str, address: str) -> None:
+    """Refuse a ``.bit`` suffix on a type other than BOOL, which would drop it silently."""
+    if "." in addr_part and datatype.upper() != "BOOL":
+        raise ValueError(f"Only a BOOL tag takes a bit index: {address}")
+
+
+def _parse_db_address(s: str, address: str = "") -> tuple[int, int]:
     """Parse ``DBX10.5``, ``DBB10``, ``DBW10``, ``DBD10`` into (byte, bit)."""
     if s.startswith("DBX"):
-        return _parse_offset(s[3:])
+        return _parse_offset(s[3:], address)
     if s.startswith(("DBB", "DBW", "DBD")):
-        return int(s[3:]), 0
+        return _parse_number(s[3:], address), 0
     raise ValueError(f"Invalid DB address: {s}")
 
 
-def _parse_simple_address(s: str) -> tuple[int, int]:
+def _parse_simple_address(s: str, address: str = "") -> tuple[int, int]:
     """Parse ``10.5``, ``10``, ``B10``, ``W10``, ``D10`` into (byte, bit)."""
     if s.startswith(("B", "W", "D")):
-        return int(s[1:]), 0
-    return _parse_offset(s)
+        return _parse_number(s[1:], address), 0
+    return _parse_offset(s, address)
 
 
 # ---------------------------------------------------------------------------
@@ -887,7 +912,7 @@ def _read_source(source: Union[str, Path]) -> str:
 
 def _make_tag(name: str, db: int, offset: str, datatype: str, bit: int = 0) -> Tag:
     """Build a Tag from dict-style fields (used by CSV/JSON loaders)."""
-    byte_offset, parsed_bit = _parse_offset(str(offset))
+    byte_offset, parsed_bit = _parse_offset(str(offset).strip())
     return Tag(
         area=Area.DB,
         db_number=int(db),

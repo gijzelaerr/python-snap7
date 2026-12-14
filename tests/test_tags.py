@@ -218,6 +218,51 @@ class TestParseTagKnownSize:
         assert buf == bytearray(bytes.fromhex("2600"))
 
 
+class TestMalformedNumbers:
+    """Numbers in an address are ASCII digits; int() alone also took signs, separators, spaces and other digits."""
+
+    @pytest.mark.parametrize(
+        "address",
+        [
+            "DB1:-4:INT",
+            "DB-1:0:INT",
+            "DB1:+4:INT",
+            "DB1:1_0:INT",
+            "DB1: 4 :INT",
+            "M-1.0:BOOL",
+            "MW 5:WORD",
+            "DB1.DBW-2:INT",
+            "DB1.DBX0.-1:BOOL",
+            "DB1:0:REAL[-2]",
+            "DB1:0:REAL[+2]",
+            "DB1:0:STRING[-1]",
+            "DB\u0661,X0.0",
+            "DB1,X\u06610.0",
+            "M\u0661.0",
+        ],
+    )
+    def test_refused(self, address: str) -> None:
+        with pytest.raises(ValueError):
+            parse_tag(address, strict=False)
+
+    def test_array_count_must_be_positive(self) -> None:
+        with pytest.raises(ValueError, match="at least 1"):
+            parse_tag("DB1:0:REAL[0]")
+
+    @pytest.mark.parametrize("address", ["DB1:0.5:INT", "DB1.DBX0.5:INT", "M10.5:WORD", "I0.1:BYTE"])
+    def test_bit_index_only_on_bool(self, address: str) -> None:
+        with pytest.raises(ValueError, match="Only a BOOL tag"):
+            parse_tag(address)
+
+    def test_leading_zeros_still_parse(self) -> None:
+        tag = parse_tag("DB007:010:INT")
+        assert (tag.db_number, tag.byte_offset) == (7, 10)
+
+    def test_csv_offsets_may_have_spaces(self) -> None:
+        tags = load_csv("tag,db,offset,type\nspeed,1, 4 ,REAL\n")
+        assert tags["speed"].byte_offset == 4
+
+
 class TestLoadCsv:
     """Load tags from CSV files and strings."""
 

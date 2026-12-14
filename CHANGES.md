@@ -24,6 +24,11 @@ Unreleased
   fragmented; and an SZL or block-list fragment whose data-unit reference differs from the first fragment's. Each now
   raises `S7ProtocolError`. Every USER_DATA reply in the public captures that lean-s7 replays already has these
   shapes, so real PLCs are not expected to be affected (#1033).
+* Tag addresses (`parse_tag`, `PLC4XTag.parse`, `NodeS7Tag.parse`) now refuse malformed numbers. They took a sign
+  (`DB1:-4:INT`, `M-1.0:BOOL`, which gave negative offsets and DB numbers), digit separators (`DB1:1_0:INT`), spaces
+  inside the address and non-ASCII digits. An array count must now be at least 1 (`REAL[0]` gave a tag of size 0),
+  and only a BOOL tag takes a bit index: `DB1:0.5:INT` used to drop the `.5` silently. Each now raises `ValueError`
+  (#1036).
 
 3.8.0
 -----
