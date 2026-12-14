@@ -18,6 +18,12 @@ Unreleased
   `0x0001`), hardware (`0x0006`) and firmware (`0x0007`, with the version). It had only the module record, so tools
   that expect all three, such as nmap's `s7-info` script, failed against it (#1031).
 * The `TypeError` from `get_string` for a string longer than its declared maximum now shows the actual and maximum lengths instead of the literal `{str_length}` and `{max_string_size}` placeholders (#1030).
+* The clients now reject three malformed USER_DATA replies that they used to accept, which lean-s7's conformance
+  corpus rejects: a success reply (return code `0xFF`) whose transport size is not `0x09` (octet string); a clock,
+  set-clock, block-info or session-password reply that announces more data, although those services are never
+  fragmented; and an SZL or block-list fragment whose data-unit reference differs from the first fragment's. Each now
+  raises `S7ProtocolError`. Every USER_DATA reply in the public captures that lean-s7 replays already has these
+  shapes, so real PLCs are not expected to be affected (#1033).
 
 3.8.0
 -----
