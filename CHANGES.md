@@ -23,7 +23,7 @@ Unreleased
   set-clock, block-info or session-password reply that announces more data, although those services are never
   fragmented; and an SZL or block-list fragment whose data-unit reference differs from the first fragment's. Each now
   raises `S7ProtocolError`. Every USER_DATA reply in the public captures that lean-s7 replays already has these
-  shapes, so real PLCs are not expected to be affected (#PR).
+  shapes, so real PLCs are not expected to be affected (#1033).
 
 3.8.0
 -----
