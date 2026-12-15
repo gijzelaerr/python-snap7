@@ -74,3 +74,26 @@ The safe volunteer hardware-test procedure is in
 `Real-PLC acceptance testing <doc/real-plc-testing.rst>`_.
 The CPUs and firmware versions it has passed on are listed under
 `Tested and Verified Hardware <doc/plc-support.rst>`_.
+
+Related projects
+================
+
+This project is one of a family of open-source Siemens S7 libraries and tools:
+
+Classic S7 (S7-300/400, and PUT/GET on S7-1200/1500):
+
+- `lean-s7 <https://github.com/gijzelaerr/lean-s7>`_: Lean 4 implementation with machine-checked codec properties and a language-neutral conformance corpus.
+
+S7CommPlus (S7-1200/1500):
+
+- `s7commplus <https://github.com/gijzelaerr/s7commplus-python>`_: Python client and server emulator (``pip install s7commplus``); the behavioural reference for the other implementations.
+- `s7commplus-lean <https://github.com/gijzelaerr/s7commplus-lean>`_: Lean 4 implementation with machine-checked codec properties; its conformance corpus checks the ports below.
+- `s7commplus-c <https://github.com/gijzelaerr/s7commplus-c>`_: C11 client with a header-only C++17 wrapper.
+- `s7commplus-go <https://github.com/gijzelaerr/s7commplus-go>`_: Go client.
+- `s7commplus-rust <https://github.com/gijzelaerr/s7commplus-rust>`_: Rust client.
+- `s7commplus-java <https://github.com/gijzelaerr/s7commplus-java>`_: Java client.
+
+Applications and test material:
+
+- `ha-s7 <https://github.com/gijzelaerr/ha-s7>`_: Home Assistant integration built on python-snap7 and s7commplus.
+- `s7-ground-truth <https://github.com/gijzelaerr/s7-ground-truth>`_: TIA Portal test project with expected values, for checking S7 client libraries against real PLCs.
