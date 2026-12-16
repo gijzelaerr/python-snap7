@@ -167,9 +167,11 @@ async def test_read_diagnostic_buffer(client: AsyncClient) -> None:
     # Event ID, then 10 bytes of event information, then the DATE_AND_TIME time stamp.
     info = bytes([0xFF, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01])
     entry = struct.pack(">H", 0x4302) + info + bytes([0x26, 0x10, 0x07, 0x12, 0x30, 0x45, 0x00, 0x02])
+    # As read_szl() returns it: the partial-list header (LENTHDR 20, N_DR 2), then the records.
+    payload = struct.pack(">HH", 20, 2) + entry * 2
     szl = S7SZL()
-    szl.Header.LengthDR = len(entry) * 2
-    for i, b in enumerate(entry * 2):
+    szl.Header.LengthDR = len(payload)
+    for i, b in enumerate(payload):
         szl.Data[i] = b
     with patch.object(client, "read_szl", AsyncMock(return_value=szl)):
         entries = await client.read_diagnostic_buffer()

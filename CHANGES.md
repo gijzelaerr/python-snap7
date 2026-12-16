@@ -6,9 +6,11 @@ Unreleased
 
 ### Bug fixes
 
-* `read_diagnostic_buffer()` now reads each entry's time stamp from bytes 12–19 of the SZL 0x00A0 record and its
-  `info` from bytes 2–11, as Siemens documents the record. It read the time stamp from bytes 2–9, so on a real
-  PLC the time stamp was `None` or wrong and `info` was shifted (#1041).
+* `read_diagnostic_buffer()` now decodes the SZL 0x00A0 reply as Siemens documents it. It took the 4-byte
+  partial-list header (`LENTHDR`, `N_DR`) for the start of the first record, and it read each record's time stamp
+  from bytes 2–9 and its `info` from bytes 10–19. It now skips the header, reads `info` from bytes 2–11 and the
+  time stamp from bytes 12–19, and raises `S7ProtocolError` when the header is missing, the record length is not
+  20 or the reply holds fewer records than it announces (#1041).
 * `Logo.read()` and `Logo.write()` now refuse a malformed VM address instead of reading or writing somewhere else.
   `parse_address` matched only the start of the address and parsed the number with `int()`, so `V10.3.4` was bit
   `V10.3`, `VW1_0` was `VW10`, `V10 ` was `V10` and `V1\u0660` (a non-ASCII digit) was `V10`. It now accepts only

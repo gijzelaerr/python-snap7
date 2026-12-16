@@ -23,7 +23,14 @@ from .error import S7Error, S7ConnectionError, S7ProtocolError, S7TimeoutError
 from .client_base import ClientMixin, _instrumented
 from .tags import Tag, decode_tag, encode_tag
 from .client import Client
-from .szl import parse_cp_info_szl, parse_cpu_info_szl, parse_cpu_state_szl, parse_order_code_szl, parse_protection_szl
+from .szl import (
+    diagnostic_buffer_records,
+    parse_cp_info_szl,
+    parse_cpu_info_szl,
+    parse_cpu_state_szl,
+    parse_order_code_szl,
+    parse_protection_szl,
+)
 from .client import _parse_force_szl
 from .rate_limiter import RateLimitAlgorithm, RateLimitBehavior, RequestRateLimiter
 from .type import (
@@ -1478,7 +1485,7 @@ class AsyncClient(ClientMixin):
         Each entry is a dict with keys ``event_id``, ``timestamp`` and ``info``.
         """
         szl = await self.read_szl(0x00A0, 0)
-        return Client._parse_diagnostic_buffer(bytes(szl.Data[: szl.Header.LengthDR]))
+        return Client._parse_diagnostic_buffer(diagnostic_buffer_records(szl))
 
     async def read_szl_list(self) -> bytes:
         """Read list of available SZL IDs."""
