@@ -589,11 +589,13 @@ class Client(ClientMixin):
         host: str,
         router_rack: int,
         router_slot: int,
-        subnet: int,
+        subnet: Union[int, str],
         dest_rack: int,
         dest_slot: int,
         port: int = 102,
         timeout: float = 5.0,
+        *,
+        dest_address: Union[int, str, bytes],
     ) -> "Client":
         """Connect to an S7 PLC via a routing gateway on another subnet.
 
@@ -608,11 +610,14 @@ class Client(ClientMixin):
             host: IP address of the routing gateway PLC
             router_rack: Rack number of the gateway PLC
             router_slot: Slot number of the gateway PLC
-            subnet: Subnet ID of the target network (0x0000-0xFFFF)
+            subnet: S7 subnet ID of the target network, as shown in STEP 7 or TIA Portal
+                (``"0152-0013"``), or as one 32-bit ``int`` (``0x01520013``)
             dest_rack: Rack number of the destination PLC
             dest_slot: Slot number of the destination PLC
             port: TCP port (default 102)
             timeout: Connection timeout in seconds
+            dest_address: Address of the destination PLC on its subnet: an MPI/PROFIBUS
+                address (``int``) or an IPv4 address (``str``)
 
         Returns:
             Self for method chaining
@@ -635,7 +640,7 @@ class Client(ClientMixin):
                 local_tsap=self.local_tsap,
                 remote_tsap=self.remote_tsap,
             )
-            self.connection.set_routing(subnet, dest_rack, dest_slot)
+            self.connection.set_routing(subnet, dest_rack, dest_slot, dest_address, self.connection_type)
             self.connection.connect(timeout=timeout)
 
             # Setup communication and negotiate PDU length
@@ -645,7 +650,7 @@ class Client(ClientMixin):
             self._exec_time = int((time.time() - start_time) * 1000)
             logger.info(
                 f"Connected (routed) to {host}:{port} via rack {router_rack} slot {router_slot}, "
-                f"subnet {subnet:#06x} -> rack {dest_rack} slot {dest_slot}"
+                f"subnet {subnet} -> {dest_address!r} rack {dest_rack} slot {dest_slot}"
             )
         except Exception as e:
             self.disconnect()

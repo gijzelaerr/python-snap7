@@ -135,7 +135,9 @@ Routing (Multi-Subnet Access)
    Routing support is experimental and may change in future versions.
 
 When the target PLC sits on a different subnet behind a gateway PLC, use
-``connect_routed`` to let the gateway forward the connection:
+``connect_routed`` to let the gateway forward the connection. The target is named
+by its S7 subnet ID, as STEP 7 or TIA Portal show it in the network view, and its
+address on that subnet (an MPI/PROFIBUS address, or an IPv4 address):
 
 .. code-block:: python
 
@@ -146,10 +148,15 @@ When the target PLC sits on a different subnet behind a gateway PLC, use
        host="192.168.1.1",       # gateway PLC address
        router_rack=0,            # gateway rack
        router_slot=2,            # gateway slot
-       subnet=0x0001,            # target subnet ID
+       subnet="0152-0013",       # S7 subnet ID of the target network
        dest_rack=0,              # target PLC rack
        dest_slot=3,              # target PLC slot
+       dest_address=2,           # target MPI/PROFIBUS address, or "10.0.0.5"
    )
+
+The subnet ID and the address travel inside the calling and called TSAPs of the
+COTP Connection Request, as libnodave sends them. This layout has not yet been
+tried against a real routing CPU; please report how it behaves on yours.
    data = client.db_read(1, 0, 4)
    client.disconnect()
 
