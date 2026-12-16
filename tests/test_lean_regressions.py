@@ -1,6 +1,6 @@
 """Public-path regressions for Lean-derived findings #862 through #870.
 
-Malformed vectors originate in the issue reproductions and lean-s7's pinned
+Malformed vectors originate in the issue reproductions and s7-lean's pinned
 30c36b91804620c88c0dde2f2f4053093828629a conformance/v1 corpus.
 These are differential tests, not a formal verification of Python.
 """

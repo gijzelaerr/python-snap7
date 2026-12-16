@@ -1,6 +1,6 @@
-"""USER_DATA replies that lean-s7's conformance corpus rejects and python-snap7 3.8.0 accepted.
+"""USER_DATA replies that s7-lean's conformance corpus rejects and python-snap7 3.8.0 accepted.
 
-The vectors follow lean-s7's ``conformance/v1`` corpus (``management.json`` decoder and
+The vectors follow s7-lean's ``conformance/v1`` corpus (``management.json`` decoder and
 continuation cases, ``operations.json`` single USER_DATA cases). These are differential
 tests, not a formal verification of Python.
 """

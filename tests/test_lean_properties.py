@@ -1,6 +1,6 @@
-"""Properties proved in the lean-s7 model, checked against python-snap7.
+"""Properties proved in the s7-lean model, checked against python-snap7.
 
-lean-s7 (https://github.com/gijzelaerr/lean-s7) is a Lean 4 model of the classic S7
+s7-lean (https://github.com/gijzelaerr/s7-lean) is a Lean 4 model of the classic S7
 client. Its theorems about chunk plans, request budgets, value codecs and bit updates
 are stated here as Hypothesis properties over python-snap7's own code. Each test's
 docstring names the Lean theorem it mirrors. This is testing, not a proof about Python.

@@ -1,13 +1,13 @@
 {
-  "comment": "Corpus cases where python-snap7 disagrees with lean-s7's conformance corpus (the lean-s7 commit is pinned in .github/workflows/test.yml), classified in lean-s7's reports/python-snap7-3.3.1-2026-11-02.md. Change this list only with a reason in the pull request.",
+  "comment": "Corpus cases where python-snap7 disagrees with s7-lean's conformance corpus (the s7-lean commit is pinned in .github/workflows/test.yml), classified in s7-lean's reports/python-snap7-3.3.1-2026-11-02.md. Change this list only with a reason in the pull request.",
   "disagreements": {
     "management.json/continuation_cases/fragments-3-0-identity": "Rejected by Client.list_blocks_of_type since #1033; the consumer does not run the clients' follow-up loops",
     "management.json/continuation_cases/fragments-3-81-identity": "Rejected by Client.list_blocks_of_type since #1033; the consumer does not run the clients' follow-up loops",
     "management.json/continuation_cases/fragments-4-0-identity": "Rejected by Client.read_szl since #1033; the consumer does not run the clients' follow-up loops",
     "management.json/continuation_cases/fragments-4-81-identity": "Rejected by Client.read_szl since #1033; the consumer does not run the clients' follow-up loops",
     "s7.json/multi_item_cases/mixed-read-odd-padding": "Deliberate: a failed item makes the multi-read raise instead of returning per-item results",
-    "values.json/string_codec_cases/string-short-allocation": "lean-s7 stricter than any source requires",
-    "values.json/string_codec_cases/wstring-short-allocation": "lean-s7 stricter than any source requires",
+    "values.json/string_codec_cases/string-short-allocation": "s7-lean stricter than any source requires",
+    "values.json/string_codec_cases/wstring-short-allocation": "s7-lean stricter than any source requires",
     "values.json/string_codec_cases/wstring-first-astral": "Deliberate: set_wstring refuses code points above U+FFFF; unsettled by any Siemens source",
     "values.json/string_codec_cases/wstring-last-scalar": "Deliberate: set_wstring refuses code points above U+FFFF; unsettled by any Siemens source",
     "values.json/string_codec_cases/wstring-maximum-padding": "Deliberate: set_wstring refuses code points above U+FFFF; unsettled by any Siemens source",

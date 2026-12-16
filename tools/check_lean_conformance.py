@@ -1,7 +1,7 @@
-"""Check python-snap7 against lean-s7's conformance corpus.
+"""Check python-snap7 against s7-lean's conformance corpus.
 
-Runs lean-s7's ``integration/python_snap7_consumer.py`` (standard library plus the
-installed python-snap7, no Lean toolchain) from a lean-s7 checkout and compares its
+Runs s7-lean's ``integration/python_snap7_consumer.py`` (standard library plus the
+installed python-snap7, no Lean toolchain) from an s7-lean checkout and compares its
 disagreements with ``tools/lean_conformance_known.json``:
 
 * a disagreement that the file does not list fails the check (a regression, or a corpus
@@ -9,7 +9,7 @@ disagreements with ``tools/lean_conformance_known.json``:
 * a listed case that no longer disagrees also fails, so the file is kept up to date.
 
 This is differential evidence, not a formal verification of python-snap7: the corpus is
-generated from lean-s7's proved model, and neither side is the protocol specification.
+generated from s7-lean's proved model, and neither side is the protocol specification.
 
     python tools/check_lean_conformance.py path/to/lean-s7
 """
@@ -46,7 +46,7 @@ def main() -> int:
     new = sorted(found - known)
     fixed = sorted(known - found)
     for key in new:
-        print(f"new disagreement with lean-s7's corpus: {key}", file=sys.stderr)
+        print(f"new disagreement with s7-lean's corpus: {key}", file=sys.stderr)
     for key in fixed:
         print(f"no longer disagrees, remove it from {KNOWN.name}: {key}", file=sys.stderr)
     return 1 if new or fixed else 0

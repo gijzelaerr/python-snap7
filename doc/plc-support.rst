@@ -122,7 +122,7 @@ step-by-step instructions.
 
    If you need optimized DBs, symbolic access or any of the above, use an
    S7CommPlus client such as the standalone
-   `s7commplus project <https://github.com/gijzelaerr/s7commplus>`_, OPC UA,
+   `s7commplus project <https://github.com/gijzelaerr/s7commplus-python>`_, OPC UA,
    or TIA Portal Openness, rather than trying to make python-snap7 do it.
 
 .. warning::
