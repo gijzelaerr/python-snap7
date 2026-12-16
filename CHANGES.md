@@ -6,6 +6,9 @@ Unreleased
 
 ### Bug fixes
 
+* `read_diagnostic_buffer()` now reads each entry's time stamp from bytes 12–19 of the SZL 0x00A0 record and its
+  `info` from bytes 2–11, as Siemens documents the record. It read the time stamp from bytes 2–9, so on a real
+  PLC the time stamp was `None` or wrong and `info` was shifted (#1041).
 * `Logo.read()` and `Logo.write()` now refuse a malformed VM address instead of reading or writing somewhere else.
   `parse_address` matched only the start of the address and parsed the number with `int()`, so `V10.3.4` was bit
   `V10.3`, `VW1_0` was `VW10`, `V10 ` was `V10` and `V1\u0660` (a non-ASCII digit) was `V10`. It now accepts only
