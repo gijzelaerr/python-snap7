@@ -6,6 +6,10 @@ Unreleased
 
 ### Bug fixes
 
+* `AsyncClient` no longer fails a request with "Max stale packet retries" after more than three earlier requests
+  were cancelled (for example by `asyncio.wait_for`) once they had been sent. Their replies still arrive first, and
+  each counted as a stale packet against the next request although its own reply was on the way. The client now
+  remembers the sequence numbers of cancelled requests and skips their replies without counting them (#1045).
 * With `auto_reconnect=True`, `db_write()` and `write_area()` no longer send a write again after the connection
   drops once the write has been sent. The PLC may already have carried it out and only its acknowledgement was lost;
   sending it again on the new connection undid any write another party made in between, and still reported success.

@@ -434,6 +434,9 @@ class AsyncClient(ClientMixin):
         self._operation_depth: ContextVar[int] = ContextVar("snap7_async_client_operation_depth", default=0)
 
         self._lock = asyncio.Lock()
+        # Sequence numbers of requests that were sent but whose caller was
+        # cancelled before the reply came: their replies are still on the way.
+        self._abandoned_sequences: set[int] = set()
         self._rate_limiter = RequestRateLimiter(
             max_requests_per_second,
             algorithm=rate_limit_algorithm,
@@ -475,6 +478,12 @@ class AsyncClient(ClientMixin):
         a concurrent coroutine between request building and lock acquisition.
         Instead, we extract the expected sequence directly from the request
         bytes (S7 header bytes 4-5).
+
+        A caller cancelled after its request was sent leaves a reply on the
+        way. Its sequence number is remembered, and the next request skips that
+        reply without counting it against ``max_stale_retries``, so any number
+        of cancelled requests (for example by ``asyncio.wait_for``) cannot make
+        a later request fail although its own reply is next.
         """
         conn = self._get_connection()
 
@@ -483,26 +492,38 @@ class AsyncClient(ClientMixin):
         expected_seq = struct.unpack(">H", request[4:6])[0]
 
         async with self._lock:
-            await self._send_data(conn, request)
+            # The sequence counter wraps; a reply to this request is not an abandoned one.
+            self._abandoned_sequences.discard(expected_seq)
+            try:
+                await self._send_data(conn, request)
 
-            for attempt in range(max_stale_retries + 1):
-                response_data = await conn.receive_data()
-                response = self.protocol.parse_response(response_data)
+                stale = 0
+                while True:
+                    response_data = await conn.receive_data()
+                    response = self.protocol.parse_response(response_data)
 
-                resp_seq = response.get("sequence", 0)
-                if resp_seq == expected_seq:
-                    return response
+                    resp_seq = response.get("sequence", 0)
+                    if resp_seq == expected_seq:
+                        return response
 
-                # Stale packet — response is for an older request
-                if attempt < max_stale_retries:
-                    logger.warning(
-                        f"Stale packet: expected seq {expected_seq}, got {resp_seq} "
-                        f"(attempt {attempt + 1}/{max_stale_retries}), retrying receive"
-                    )
-                    continue
-                raise S7ProtocolError(f"Max stale packet retries ({max_stale_retries}) exceeded")
+                    if resp_seq in self._abandoned_sequences:
+                        # The late reply to a request whose caller was cancelled.
+                        self._abandoned_sequences.discard(resp_seq)
+                        logger.debug(f"Skipped the reply to cancelled request seq {resp_seq}")
+                        continue
 
-        raise S7ProtocolError("Failed to receive valid response")  # Should not reach here
+                    # Stale packet — response is for an older request
+                    if stale < max_stale_retries:
+                        stale += 1
+                        logger.warning(
+                            f"Stale packet: expected seq {expected_seq}, got {resp_seq} "
+                            f"(attempt {stale}/{max_stale_retries}), retrying receive"
+                        )
+                        continue
+                    raise S7ProtocolError(f"Max stale packet retries ({max_stale_retries}) exceeded")
+            except asyncio.CancelledError:
+                self._abandoned_sequences.add(expected_seq)
+                raise
 
     async def connect(self, address: str, rack: int, slot: int, tcp_port: int = 102) -> "AsyncClient":
         """Connect to S7 PLC.
@@ -527,6 +548,7 @@ class AsyncClient(ClientMixin):
         try:
             start_time = time.time()
 
+            self._abandoned_sequences.clear()
             self.connection = AsyncISOTCPConnection(
                 host=address, port=tcp_port, local_tsap=self.local_tsap, remote_tsap=self.remote_tsap
             )
@@ -603,6 +625,7 @@ class AsyncClient(ClientMixin):
         try:
             start_time = time.time()
 
+            self._abandoned_sequences.clear()
             self.connection = AsyncISOTCPConnection(
                 host=host, port=port, local_tsap=self.local_tsap, remote_tsap=self.remote_tsap
             )
@@ -636,6 +659,7 @@ class AsyncClient(ClientMixin):
             await self.connection.disconnect()
             self.connection = None
 
+        self._abandoned_sequences.clear()
         self.connected = False
         logger.info(f"Disconnected from {self.host}:{self.port}")
         return 0
