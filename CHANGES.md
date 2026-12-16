@@ -10,7 +10,7 @@ Unreleased
   drops once the write has been sent. The PLC may already have carried it out and only its acknowledgement was lost;
   sending it again on the new connection undid any write another party made in between, and still reported success.
   The client still reconnects, then raises `S7ConnectionError` so the caller knows the outcome is unknown. A write
-  that never left, and every read, is still sent again (#PR).
+  that never left, and every read, is still sent again (#1044).
 * `read_tag()`, `write_tag()` and their async versions now pack a `BOOL[n]` tag bit by bit from the tag's bit, as
   a DB stores Array of Bool. `DB1.DBX0.0:BOOL[8]` read bit 0 of bytes 0 to 7, and writing it set bytes 1 to 7 to 0 or
   1, erasing whatever they held. `Tag.size` now counts the bytes the bits touch, and `write_tag()` keeps every other
