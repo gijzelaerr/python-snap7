@@ -153,12 +153,12 @@ address on that subnet (an MPI/PROFIBUS address, or an IPv4 address):
        dest_slot=3,              # target PLC slot
        dest_address=2,           # target MPI/PROFIBUS address, or "10.0.0.5"
    )
+   data = client.db_read(1, 0, 4)
+   client.disconnect()
 
 The subnet ID and the address travel inside the calling and called TSAPs of the
 COTP Connection Request, as libnodave sends them. This layout has not yet been
 tried against a real routing CPU; please report how it behaves on yours.
-   data = client.db_read(1, 0, 4)
-   client.disconnect()
 
 The ``snap7`` import name
 -------------------------
