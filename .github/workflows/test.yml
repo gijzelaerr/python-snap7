@@ -47,18 +47,18 @@ jobs:
         run: uv run pytest --cov=snap7 --cov-report=term
 
   lean-conformance:
-    # Differential check against lean-s7's conformance corpus, generated from its proved model.
+    # Differential check against s7-lean's conformance corpus, generated from its proved model.
     # Bump the ref together with tools/lean_conformance_known.json.
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      - name: Checkout lean-s7
+      - name: Checkout s7-lean
         uses: actions/checkout@v7
         with:
-          repository: gijzelaerr/lean-s7
+          repository: gijzelaerr/s7-lean
           ref: 0abcef72df0f2cf025ee25cc7fa7cb27cf089993
-          path: lean-s7
+          path: s7-lean
           persist-credentials: false
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -66,5 +66,5 @@ jobs:
           python-version: "3.13"
       - name: Install python-snap7
         run: python -m pip install .
-      - name: Compare with lean-s7's conformance corpus
-        run: python tools/check_lean_conformance.py lean-s7
+      - name: Compare with s7-lean's conformance corpus
+        run: python tools/check_lean_conformance.py s7-lean

@@ -8,7 +8,7 @@ Python-snap7 is a pure Python library for the classic Siemens S7 protocol (S7-30
 S7-1200/1500). It supports Python 3.11–3.14 on Windows, Linux, and macOS without native dependencies.
 
 S7CommPlus support (S7-1200/1500 without PUT/GET) lives in the separate
-[`s7commplus`](https://github.com/gijzelaerr/s7commplus) repository. Do not add S7CommPlus code here.
+[`s7commplus`](https://github.com/gijzelaerr/s7commplus-python) repository. Do not add S7CommPlus code here.
 
 ## Layout
 

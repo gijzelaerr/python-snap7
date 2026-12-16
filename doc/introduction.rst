@@ -60,6 +60,6 @@ The ``s7`` and ``snap7`` package names
 .. note::
 
    Looking for S7CommPlus support? It moved to the standalone
-   `s7commplus project <https://github.com/gijzelaerr/s7commplus>`_.
+   `s7commplus project <https://github.com/gijzelaerr/s7commplus-python>`_.
 
 The project development is centralized on `github <https://github.com/gijzelaerr/python-snap7>`_.

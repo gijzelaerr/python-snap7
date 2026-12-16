@@ -31,7 +31,7 @@ is unauthenticated and disabled by default, so leaving it disabled is the more
 secure configuration.
 
 If PUT/GET is disabled, or you need optimized data blocks or symbolic access,
-use `s7commplus <https://github.com/gijzelaerr/s7commplus>`_ instead::
+use `s7commplus <https://github.com/gijzelaerr/s7commplus-python>`_ instead::
 
    pip install s7commplus
 
@@ -82,18 +82,24 @@ This project is one of a family of open-source Siemens S7 libraries and tools:
 
 Classic S7 (S7-300/400, and PUT/GET on S7-1200/1500):
 
-- `lean-s7 <https://github.com/gijzelaerr/lean-s7>`_: Lean 4 implementation with machine-checked codec properties and a language-neutral conformance corpus.
+- `s7-lean <https://github.com/gijzelaerr/s7-lean>`_: Lean 4 implementation with machine-checked codec properties; its conformance corpus checks python-snap7.
 
 S7CommPlus (S7-1200/1500):
 
-- `s7commplus <https://github.com/gijzelaerr/s7commplus-python>`_: Python client and server emulator (``pip install s7commplus``); the behavioural reference for the other implementations.
-- `s7commplus-lean <https://github.com/gijzelaerr/s7commplus-lean>`_: Lean 4 implementation with machine-checked codec properties; its conformance corpus checks the ports below.
+- `s7commplus-python <https://github.com/gijzelaerr/s7commplus-python>`_: Python client and server emulator (``pip install s7commplus``); the behavioural reference for the other implementations.
+- `s7commplus-lean <https://github.com/gijzelaerr/s7commplus-lean>`_: Lean 4 implementation with machine-checked codec properties; its conformance corpus checks the other implementations.
 - `s7commplus-c <https://github.com/gijzelaerr/s7commplus-c>`_: C11 client with a header-only C++17 wrapper.
 - `s7commplus-go <https://github.com/gijzelaerr/s7commplus-go>`_: Go client.
 - `s7commplus-rust <https://github.com/gijzelaerr/s7commplus-rust>`_: Rust client.
 - `s7commplus-java <https://github.com/gijzelaerr/s7commplus-java>`_: Java client.
 
-Applications and test material:
+Applications, research and test material:
 
-- `ha-s7 <https://github.com/gijzelaerr/ha-s7>`_: Home Assistant integration built on python-snap7 and s7commplus.
+- `ha-s7 <https://github.com/gijzelaerr/ha-s7>`_: Home Assistant integration built on python-snap7 and s7commplus-python.
 - `s7-ground-truth <https://github.com/gijzelaerr/s7-ground-truth>`_: TIA Portal test project with expected values, for checking S7 client libraries against real PLCs.
+- `s7commplus-research <https://github.com/gijzelaerr/s7commplus-research>`_: Research behind the V1 SessionKey implementation of s7commplus-python.
+
+License
+=======
+
+MIT; see `LICENSE <https://github.com/gijzelaerr/python-snap7/blob/master/LICENSE>`_.
