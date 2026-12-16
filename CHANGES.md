@@ -6,6 +6,10 @@ Unreleased
 
 ### Bug fixes
 
+* `read_tag()`, `write_tag()` and their async versions now pack a `BOOL[n]` tag bit by bit from the tag's bit, as
+  a DB stores Array of Bool. `DB1.DBX0.0:BOOL[8]` read bit 0 of bytes 0 to 7, and writing it set bytes 1 to 7 to 0 or
+  1, erasing whatever they held. `Tag.size` now counts the bytes the bits touch, and `write_tag()` keeps every other
+  bit of those bytes (#1043).
 * `connect_routed()` now sends the S7 subnet ID and the target's address inside the Connection Request's calling and
   called TSAPs, in libnodave's layout. It sent them as COTP parameters 0xC6 and 0xC7, which ISO 8073 defines as option
   selection and alternative protocol classes, and named no target address, so a gateway could connect to itself instead.

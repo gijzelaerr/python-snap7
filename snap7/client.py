@@ -797,10 +797,10 @@ class Client(ClientMixin):
             raise NotImplementedError("Symbolic (LID-based) tag access is not supported by the classic S7 client.")
         size = resolved.size
         buf = bytearray(size)
-        # For BOOL writes, we need the current byte to preserve other bits
+        # For BOOL writes, we need the current bytes to preserve the other bits
         if resolved.datatype.upper() == "BOOL":
-            current = self.read_area(Area(resolved.area), resolved.db_number, resolved.byte_offset, 1)
-            buf[0] = current[0]
+            current = self.read_area(Area(resolved.area), resolved.db_number, resolved.byte_offset, size)
+            buf[:] = current[:size]
         encode_tag(resolved, buf, value, encoding=encoding)
         return self.write_area(Area(resolved.area), resolved.db_number, resolved.byte_offset, buf)
 
