@@ -319,7 +319,7 @@ class Client(ClientMixin):
             conn.connected = False
             raise
 
-    def _send_receive(self, request: bytes, max_stale_retries: int = 3) -> dict[str, Any]:
+    def _send_receive(self, request: bytes, max_stale_retries: int = 3, sent: Optional[list[bool]] = None) -> dict[str, Any]:
         """Send a request and receive/parse the response with stale packet retry.
 
         Wraps the repeated send_data -> receive_data -> parse_response pattern
@@ -330,6 +330,9 @@ class Client(ClientMixin):
         Args:
             request: Complete S7 PDU to send.
             max_stale_retries: Max times to retry receive on stale packets.
+            sent: If given, ``True`` is appended once the whole request has been
+                handed to the socket, so a caller can tell a request that never
+                left from one the PLC may have carried out.
 
         Returns:
             Parsed S7 response dict.
@@ -342,6 +345,8 @@ class Client(ClientMixin):
 
         with self._reconnect_lock:
             self._send_data(conn, request)
+            if sent is not None:
+                sent.append(True)
 
             for attempt in range(max_stale_retries + 1):
                 response_data = self._receive(conn)
@@ -358,28 +363,44 @@ class Client(ClientMixin):
 
         raise S7ProtocolError("Failed to receive valid response")  # Should not reach here
 
-    def _send_receive_with_reconnect(self, request_builder: Callable[[], bytes], max_stale_retries: int = 3) -> dict[str, Any]:
+    def _send_receive_with_reconnect(
+        self, request_builder: Callable[[], bytes], max_stale_retries: int = 3, *, replay_safe: bool = True
+    ) -> dict[str, Any]:
         """Send a request with automatic reconnection on connection loss.
 
         If auto_reconnect is disabled, behaves identically to _send_receive.
         When enabled, catches connection errors, reconnects, rebuilds the request
         (since the protocol sequence counter may have changed), and retries.
 
+        A request that is not ``replay_safe`` (a write) is only sent again when
+        it never left: once it has been sent, the PLC may have carried it out and
+        only its acknowledgement was lost, and sending it again would undo any
+        write another party made in between. The connection is still restored,
+        and S7ConnectionError tells the caller the outcome is unknown.
+
         Args:
             request_builder: Callable that builds the request bytes. Called again
                 after reconnection to get a fresh request with updated sequence.
             max_stale_retries: Max times to retry receive on stale packets.
+            replay_safe: Whether sending the request twice has the same effect as
+                sending it once.
 
         Returns:
             Parsed S7 response dict.
         """
+        sent: list[bool] = []
         try:
-            return self._send_receive(request_builder(), max_stale_retries)
+            return self._send_receive(request_builder(), max_stale_retries, sent=sent)
         except (S7ConnectionError, OSError) as e:
             if not self._auto_reconnect:
                 raise
             logger.warning(f"Connection lost during operation: {e}")
             self._do_reconnect()
+            if sent and not replay_safe:
+                raise S7ConnectionError(
+                    "Connection lost after the request was sent; it may have been carried out, so it was not "
+                    "sent again. The connection has been restored."
+                ) from e
             return self._send_receive(request_builder(), max_stale_retries)
 
     def _do_reconnect(self) -> None:
@@ -1032,7 +1053,7 @@ class Client(ClientMixin):
                     area=s7_area, db_number=db_number, start=start, word_len=s7_word_len, data=bytes(data)
                 )
 
-            response = self._send_receive_with_reconnect(build_request)
+            response = self._send_receive_with_reconnect(build_request, replay_safe=False)
             self.protocol.check_write_response(response)
             self._exec_time = int((time.time() - start_time) * 1000)
             return 0
@@ -1050,7 +1071,7 @@ class Client(ClientMixin):
                     area=s7_area, db_number=db_number, start=start + o, word_len=s7_word_len, data=cd
                 )
 
-            response = self._send_receive_with_reconnect(build_chunk_request)
+            response = self._send_receive_with_reconnect(build_chunk_request, replay_safe=False)
             self.protocol.check_write_response(response)
             offset += chunk_size
             remaining -= chunk_size
