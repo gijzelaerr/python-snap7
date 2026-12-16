@@ -1,7 +1,7 @@
 import logging
 import struct
 import time
-from typing import Any, Tuple
+from typing import Any, Optional, Tuple
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -1299,7 +1299,7 @@ class TestPDUSplitting:
 
         call_count = 0
 
-        def mock_send_receive(request: bytes, max_stale_retries: int = 3) -> dict[str, Any]:
+        def mock_send_receive(request: bytes, max_stale_retries: int = 3, sent: Optional[list[bool]] = None) -> dict[str, Any]:
             nonlocal call_count
             call_count += 1
             count = struct.unpack(">H", request[16:18])[0]
@@ -1330,7 +1330,7 @@ class TestPDUSplitting:
 
         call_count = 0
 
-        def mock_send_receive(request: bytes, max_stale_retries: int = 3) -> dict[str, Any]:
+        def mock_send_receive(request: bytes, max_stale_retries: int = 3, sent: Optional[list[bool]] = None) -> dict[str, Any]:
             nonlocal call_count
             call_count += 1
             return {
@@ -1358,7 +1358,7 @@ class TestPDUSplitting:
 
         call_count = 0
 
-        def mock_send_receive(request: bytes, max_stale_retries: int = 3) -> dict[str, Any]:
+        def mock_send_receive(request: bytes, max_stale_retries: int = 3, sent: Optional[list[bool]] = None) -> dict[str, Any]:
             nonlocal call_count
             call_count += 1
             count = 10
