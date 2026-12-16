@@ -164,6 +164,9 @@ class Tag:
             elem = _TYPE_SIZE[upper]
         else:
             raise ValueError(f"Unknown S7 type: {self.datatype}")
+        if upper == "BOOL":
+            # An array of BOOL is packed bit by bit from the tag's bit, as in a DB
+            return (self.bit + self.count + 7) // 8
         return elem * self.count
 
     def __str__(self) -> str:
@@ -518,6 +521,8 @@ def decode_tag(tag: Tag, data: bytearray, encoding: str = "latin-1") -> Any:
             return util.get_wstring(data, 0)
 
     # Arrays
+    if upper == "BOOL" and tag.count > 1:
+        return [util.get_bool(data, (tag.bit + i) // 8, (tag.bit + i) % 8) for i in range(tag.count)]
     if tag.count > 1:
         per = tag.size // tag.count
         return [_decode_scalar(upper, data[i * per : (i + 1) * per], tag.bit) for i in range(tag.count)]
@@ -588,7 +593,7 @@ def encode_tag(tag: Tag, buf: bytearray, value: Any, encoding: str = "latin-1") 
     Args:
         tag: The tag describing the value.
         buf: Buffer of at least ``tag.size`` bytes. For ``BOOL`` it must hold the
-            byte's current value, since the other bits are kept.
+            bytes' current values, since the other bits are kept.
         value: The value, or a sequence of values when ``tag.count`` is above 1.
         encoding: Character encoding for ``STRING`` and ``FSTRING``.
 
@@ -608,6 +613,14 @@ def encode_tag(tag: Tag, buf: bytearray, value: Any, encoding: str = "latin-1") 
         if kind == "WSTRING":
             util.set_wstring(buf, 0, value, length)
             return
+
+    if upper == "BOOL" and tag.count > 1:
+        values = list(value)
+        if len(values) != tag.count:
+            raise ValueError(f"expected {tag.count} BOOL values, got {len(values)}")
+        for i, v in enumerate(values):
+            util.set_bool(buf, (tag.bit + i) // 8, (tag.bit + i) % 8, v)
+        return
 
     if tag.count > 1:
         per = tag.size // tag.count
