@@ -1,225 +1,150 @@
-"""Tests for S7 routing support (multi-subnet PLC access)."""
+"""Tests for S7 routing support (multi-subnet PLC access).
+
+A routed Connection Request carries the target's S7 subnet ID and address inside 28-byte
+calling and called TSAPs, as libnodave's ``_daveConnectPLCTCP`` builds them (its ``b4R2``
+request). Until 3.x python-snap7 sent them as COTP parameters 0xC6 and 0xC7 instead, which
+ISO 8073 defines as additional option selection and alternative protocol classes, and sent no
+target address at all.
+"""
 
 import struct
+from ctypes import c_char
 
 import pytest
 
-from snap7.connection import ISOTCPConnection
 from snap7.client import Client
+from snap7.connection import ISOTCPConnection, build_routing_tsaps, parse_subnet_id, routing_address
+from snap7.server import Server
+from snap7.type import SrvArea
 
-# Use a unique port to avoid conflicts with other test suites
 ROUTING_TEST_PORT = 11102
 
 
-@pytest.mark.routing
-class TestRoutingTSAP:
-    """Test TSAP construction for routed connections."""
-
-    def test_remote_tsap_encodes_rack_slot(self) -> None:
-        """Remote TSAP should encode rack and slot per S7 spec."""
-        rack, slot = 0, 2
-        expected = 0x0100 | (rack << 5) | slot  # 0x0102
-        conn = ISOTCPConnection("127.0.0.1", remote_tsap=expected)
-        assert conn.remote_tsap == 0x0102
-
-    def test_routing_tsap_encodes_dest_rack_slot(self) -> None:
-        """Routing TSAP should encode destination rack/slot."""
-        conn = ISOTCPConnection("127.0.0.1")
-        conn.set_routing(subnet_id=0x0001, dest_rack=0, dest_slot=3)
-        assert conn._routing_tsap == 0x0100 | (0 << 5) | 3  # 0x0103
-
-    def test_routing_tsap_higher_rack(self) -> None:
-        """Routing TSAP with rack=2, slot=1."""
-        conn = ISOTCPConnection("127.0.0.1")
-        conn.set_routing(subnet_id=0x0002, dest_rack=2, dest_slot=1)
-        assert conn._routing_tsap == 0x0100 | (2 << 5) | 1  # 0x0141
+def parse_params(pdu: bytes) -> dict[int, bytes]:
+    params: dict[int, bytes] = {}
+    offset = 7
+    while offset + 2 <= len(pdu):
+        code, length = pdu[offset], pdu[offset + 1]
+        params[code] = pdu[offset + 2 : offset + 2 + length]
+        offset += 2 + length
+    assert offset == len(pdu)
+    return params
 
 
 @pytest.mark.routing
-class TestCOTPCRRouting:
-    """Test COTP Connection Request PDU generation with routing."""
+class TestRoutingArguments:
+    def test_subnet_id_text(self) -> None:
+        assert parse_subnet_id("0152-0013") == (0x0152, 0x0013)
+        assert parse_subnet_id(" 52 - 1a ") == (0x0052, 0x001A)
 
-    def _parse_cotp_cr(self, pdu: bytes) -> dict[str, object]:
-        """Parse a COTP CR PDU into its components for inspection."""
-        result: dict[str, object] = {}
-        pdu_len = pdu[0]
-        result["pdu_len"] = pdu_len
-        result["pdu_type"] = pdu[1]
-        result["dst_ref"] = struct.unpack(">H", pdu[2:4])[0]
-        result["src_ref"] = struct.unpack(">H", pdu[4:6])[0]
-        result["class_opt"] = pdu[6]
+    def test_subnet_id_int(self) -> None:
+        assert parse_subnet_id(0x01520013) == (0x0152, 0x0013)
+        assert parse_subnet_id(0x0001) == (0, 1)
 
-        # Parse variable-part parameters
-        params: dict[int, bytes] = {}
-        offset = 7
-        while offset < len(pdu):
-            if offset + 2 > len(pdu):
-                break
-            code = pdu[offset]
-            length = pdu[offset + 1]
-            data = pdu[offset + 2 : offset + 2 + length]
-            params[code] = data
-            offset += 2 + length
+    @pytest.mark.parametrize("subnet", ["0152", "0152-00133", "x-1", -1, 0x1_0000_0000])
+    def test_bad_subnet_id(self, subnet: object) -> None:
+        with pytest.raises(ValueError):
+            parse_subnet_id(subnet)  # type: ignore[arg-type]
 
-        result["params"] = params
-        return result
+    def test_addresses(self) -> None:
+        assert routing_address(2) == b"\x02"
+        assert routing_address("192.168.10.7") == bytes([192, 168, 10, 7])
+        assert routing_address(b"\x01\x02") == b"\x01\x02"
 
-    def test_standard_cr_has_no_routing_params(self) -> None:
-        """A non-routed CR should not contain routing parameters."""
-        conn = ISOTCPConnection("127.0.0.1")
-        pdu = conn._build_cotp_cr()
-        parsed = self._parse_cotp_cr(pdu)
-        params = parsed["params"]
-        assert isinstance(params, dict)
-        assert ISOTCPConnection.COTP_PARAM_SUBNET_ID not in params
-        assert ISOTCPConnection.COTP_PARAM_ROUTING_TSAP not in params
+    @pytest.mark.parametrize("address", [128, -1, "192.168.10", "host.example", b"", bytes(17)])
+    def test_bad_addresses(self, address: object) -> None:
+        with pytest.raises(ValueError):
+            routing_address(address)  # type: ignore[arg-type]
 
-    def test_routed_cr_contains_subnet_param(self) -> None:
-        """A routed CR must include the subnet ID parameter (0xC6)."""
-        conn = ISOTCPConnection("127.0.0.1")
-        conn.set_routing(subnet_id=0x0001, dest_rack=0, dest_slot=2)
-        pdu = conn._build_cotp_cr()
-        parsed = self._parse_cotp_cr(pdu)
-        params = parsed["params"]
-        assert isinstance(params, dict)
-        assert ISOTCPConnection.COTP_PARAM_SUBNET_ID in params
-        subnet_data = params[ISOTCPConnection.COTP_PARAM_SUBNET_ID]
-        assert struct.unpack(">H", subnet_data)[0] == 0x0001
-
-    def test_routed_cr_contains_routing_tsap(self) -> None:
-        """A routed CR must include the routing TSAP parameter (0xC7)."""
-        conn = ISOTCPConnection("127.0.0.1")
-        conn.set_routing(subnet_id=0x0001, dest_rack=0, dest_slot=2)
-        pdu = conn._build_cotp_cr()
-        parsed = self._parse_cotp_cr(pdu)
-        params = parsed["params"]
-        assert isinstance(params, dict)
-        assert ISOTCPConnection.COTP_PARAM_ROUTING_TSAP in params
-        tsap_data = params[ISOTCPConnection.COTP_PARAM_ROUTING_TSAP]
-        expected_tsap = 0x0100 | (0 << 5) | 2
-        assert struct.unpack(">H", tsap_data)[0] == expected_tsap
-
-    def test_routed_cr_pdu_length_is_consistent(self) -> None:
-        """The PDU length byte must equal len(pdu) - 1."""
-        conn = ISOTCPConnection("127.0.0.1")
-        conn.set_routing(subnet_id=0x00FF, dest_rack=1, dest_slot=1)
-        pdu = conn._build_cotp_cr()
-        # The first byte is the length of the rest of the PDU
-        assert pdu[0] == len(pdu) - 1
-
-    def test_standard_cr_pdu_length_is_consistent(self) -> None:
-        """Non-routed PDU length byte must also be consistent."""
-        conn = ISOTCPConnection("127.0.0.1")
-        pdu = conn._build_cotp_cr()
-        assert pdu[0] == len(pdu) - 1
-
-    def test_routed_cr_still_has_standard_params(self) -> None:
-        """Routing should not remove the standard TSAP / PDU size params."""
-        conn = ISOTCPConnection("127.0.0.1")
-        conn.set_routing(subnet_id=0x0001, dest_rack=0, dest_slot=3)
-        pdu = conn._build_cotp_cr()
-        parsed = self._parse_cotp_cr(pdu)
-        params = parsed["params"]
-        assert isinstance(params, dict)
-        assert ISOTCPConnection.COTP_PARAM_CALLING_TSAP in params
-        assert ISOTCPConnection.COTP_PARAM_CALLED_TSAP in params
-        assert ISOTCPConnection.COTP_PARAM_PDU_SIZE in params
+    def test_bool_address_refused(self) -> None:
+        with pytest.raises(TypeError):
+            routing_address(True)
 
 
 @pytest.mark.routing
-class TestRoutedFrameValidity:
-    """Test that routed connections produce valid protocol frames."""
+class TestRoutedConnectionRequest:
+    def test_libnodave_layout_mpi(self) -> None:
+        """Byte for byte the request libnodave sends for subnet 0152-0013, MPI address 1, PG, rack 0 slot 2."""
+        conn = ISOTCPConnection("127.0.0.1", local_tsap=0x0100, remote_tsap=0x0102)
+        conn.set_routing("0152-0013", dest_rack=0, dest_slot=2, dest_address=1)
+        expected = bytes(
+            [69, 0xE0, 0x00, 0x00, 0x00, 0x01, 0x00]
+            + [0xC1, 28, 1, 0, 0, 2] + [0] * 22 + [0x01, 0x00]
+            + [0xC2, 28, 1, 6, 1, 2, 0x01, 0x52, 0x00, 0x00, 0x00, 0x13, 0x01] + [0] * 15 + [0x01, 0x02]
+            + [0xC0, 1, 0x0A]
+        )  # fmt: skip
+        assert conn._build_cotp_cr() == expected
 
-    def test_routed_cr_wrapped_in_tpkt(self) -> None:
-        """A routed CR wrapped in TPKT should have correct TPKT header."""
+    def test_ip_target_and_connection_type(self) -> None:
         conn = ISOTCPConnection("127.0.0.1")
-        conn.set_routing(subnet_id=0x0005, dest_rack=0, dest_slot=1)
-        cr_pdu = conn._build_cotp_cr()
-        tpkt = conn._build_tpkt(cr_pdu)
+        conn.set_routing(0x00260011, dest_rack=1, dest_slot=3, dest_address="10.0.0.5", connection_type=3)
+        params = parse_params(conn._build_cotp_cr())
+        called = params[ISOTCPConnection.COTP_PARAM_CALLED_TSAP]
+        assert len(called) == 28
+        assert called[:4] == bytes([1, 6, 4, 2])
+        assert called[4:10] == bytes([0x00, 0x26, 0x00, 0x00, 0x00, 0x11])
+        assert called[10:26] == bytes([10, 0, 0, 5]) + bytes(12)
+        assert struct.unpack(">H", called[26:])[0] == 0x0300 | (1 << 5) | 3
 
-        # TPKT header: version=3, reserved=0, length=total
-        assert tpkt[0] == 3
-        assert tpkt[1] == 0
-        total_len = struct.unpack(">H", tpkt[2:4])[0]
-        assert total_len == len(tpkt)
-        assert tpkt[4:] == cr_pdu
-
-    def test_subnet_id_truncated_to_16_bits(self) -> None:
-        """Subnet IDs larger than 16 bits should be masked."""
+    def test_no_iso_option_parameters(self) -> None:
+        """Routing must not use ISO 8073's 0xC6 (option selection) or 0xC7 (protocol classes)."""
         conn = ISOTCPConnection("127.0.0.1")
-        conn.set_routing(subnet_id=0x1FFFF, dest_rack=0, dest_slot=1)
-        # 0x1FFFF & 0xFFFF == 0xFFFF
-        assert conn._subnet_id == 0xFFFF
+        conn.set_routing("0001-0002", 0, 2, 4)
+        params = parse_params(conn._build_cotp_cr())
+        assert set(params) == {0xC0, 0xC1, 0xC2}
+
+    def test_standard_cr_unchanged(self) -> None:
+        conn = ISOTCPConnection("127.0.0.1", local_tsap=0x0100, remote_tsap=0x0102)
+        assert conn._build_cotp_cr() == bytes([17, 0xE0, 0, 0, 0, 1, 0, 0xC1, 2, 0x01, 0x00, 0xC2, 2, 0x01, 0x02, 0xC0, 1, 0x0A])
+
+    def test_build_routing_tsaps_lengths(self) -> None:
+        calling, called = build_routing_tsaps(0x0100, (1, 2), b"\x07", 0x0102)
+        assert len(calling) == len(called) == 28
+
+    def test_async_connection_sends_the_same_request(self) -> None:
+        """The asyncio connection builds the routed TSAPs from the same helper."""
+        from snap7.async_client import AsyncISOTCPConnection
+
+        conn = AsyncISOTCPConnection("127.0.0.1")
+        conn.set_routing("0152-0013", 0, 2, 1)
+        assert (conn._subnet_id, conn._routing_address, conn._routing_tsap) == ((0x0152, 0x0013), b"\x01", 0x0102)
+
+
+def start_server(port: int) -> Server:
+    server = Server()
+    db_data = bytearray(100)
+    server.register_area(SrvArea.DB, 1, (c_char * 100).from_buffer(db_data))
+    server.start(tcp_port=port)
+    return server
 
 
 @pytest.mark.routing
 @pytest.mark.server
 class TestClientConnectRouted:
-    """Test Client.connect_routed against the built-in server."""
-
     def test_connect_routed_to_server(self) -> None:
-        """Client.connect_routed should negotiate PDU with a local server.
-
-        The server does not validate routing parameters in the COTP CR,
-        so the connection handshake should succeed.
-        """
-        from snap7.server import Server
-        from snap7.type import SrvArea
-        from ctypes import c_char
-
-        server = Server()
-        size = 100
-        db_data = bytearray(size)
-        db_array = (c_char * size).from_buffer(db_data)
-        server.register_area(SrvArea.DB, 1, db_array)
-        server.start(tcp_port=ROUTING_TEST_PORT)
-
-        try:
-            client = Client()
-            client.connect_routed(
-                host="127.0.0.1",
-                router_rack=0,
-                router_slot=2,
-                subnet=0x0001,
-                dest_rack=0,
-                dest_slot=3,
-                port=ROUTING_TEST_PORT,
-            )
-            assert client.get_connected()
-
-            # Verify we can do a basic read through the routed connection
-            data = client.db_read(1, 0, 10)
-            assert len(data) == 10
-
-            client.disconnect()
-        finally:
-            server.stop()
-
-    def test_connect_routed_returns_self(self) -> None:
-        """connect_routed should return self for method chaining."""
-        from snap7.server import Server
-        from snap7.type import SrvArea
-        from ctypes import c_char
-
-        server = Server()
-        size = 10
-        db_data = bytearray(size)
-        db_array = (c_char * size).from_buffer(db_data)
-        server.register_area(SrvArea.DB, 1, db_array)
-        server.start(tcp_port=ROUTING_TEST_PORT + 1)
-
+        """The emulator accepts the routed request and echoes its TSAPs in the Connection Confirm."""
+        server = start_server(ROUTING_TEST_PORT)
         try:
             client = Client()
             result = client.connect_routed(
                 host="127.0.0.1",
                 router_rack=0,
                 router_slot=2,
-                subnet=0x0002,
+                subnet="0152-0013",
                 dest_rack=0,
-                dest_slot=1,
-                port=ROUTING_TEST_PORT + 1,
+                dest_slot=3,
+                port=ROUTING_TEST_PORT,
+                dest_address=2,
             )
             assert result is client
+            assert client.get_connected()
+            assert client.connection is not None
+            assert client.connection._routing_tsap == 0x0103
+            assert len(client.db_read(1, 0, 10)) == 10
             client.disconnect()
         finally:
             server.stop()
+
+    def test_dest_address_is_required(self) -> None:
+        with pytest.raises(TypeError):
+            Client().connect_routed("127.0.0.1", 0, 2, 1, 0, 3)  # type: ignore[call-arg]

@@ -5,6 +5,8 @@ Implements TPKT (Transport Service on top of TCP) and COTP (Connection Oriented
 Transport Protocol) layers for S7 communication.
 """
 
+import ipaddress
+import re
 import select
 import socket
 import struct
@@ -35,6 +37,67 @@ class TPDUSize(IntEnum):
 logger = logging.getLogger(__name__)
 
 
+# S7 routing: the subnet ID and the target's address travel inside the calling and called
+# TSAPs of the COTP Connection Request, which grow to 28 bytes each. The layout is libnodave's
+# (``_daveConnectPLCTCP``, its ``b4R2`` request):
+#
+#   calling TSAP: 01, 00, 00, 02, 22 zero bytes, connection type, rack/slot (our local TSAP)
+#   called TSAP:  01, 06, address length, 02, subnet ID (6 bytes: first part, 0000, second
+#                 part), address padded with zeros to 16 bytes, connection type, rack/slot of
+#                 the target
+#
+# It has not been tried against a real routing CPU here.
+ROUTING_TSAP_LENGTH = 28
+ROUTING_ADDRESS_FIELD = 16
+
+
+def parse_subnet_id(subnet: Union[int, str]) -> tuple[int, int]:
+    """Return the two parts of an S7 subnet ID.
+
+    STEP 7 and TIA Portal show it as two groups of four hex digits, such as ``"0152-0013"``.
+    An ``int`` holds both parts, the first in its high 16 bits: ``0x01520013``.
+    """
+    if isinstance(subnet, str):
+        match = re.fullmatch(r"\s*([0-9A-Fa-f]{1,4})\s*-\s*([0-9A-Fa-f]{1,4})\s*", subnet)
+        if match is None:
+            raise ValueError(f"S7 subnet ID must look like '0152-0013', got {subnet!r}")
+        return int(match.group(1), 16), int(match.group(2), 16)
+    if not 0 <= subnet <= 0xFFFFFFFF:
+        raise ValueError(f"S7 subnet ID must fit in 32 bits, got {subnet:#x}")
+    return subnet >> 16, subnet & 0xFFFF
+
+
+def routing_address(address: Union[int, str, bytes]) -> bytes:
+    """The target's address on its subnet: an MPI/PROFIBUS address (``int``, 0-127),
+    an IPv4 address (``str``) or raw bytes (at most 16)."""
+    if isinstance(address, bool):
+        raise TypeError("routing address must be an int, an IPv4 address string or bytes")
+    if isinstance(address, int):
+        if not 0 <= address <= 127:
+            raise ValueError(f"MPI/PROFIBUS address must be 0-127, got {address}")
+        return bytes([address])
+    if isinstance(address, str):
+        try:
+            return ipaddress.IPv4Address(address).packed
+        except ValueError:
+            raise ValueError(f"not an IPv4 address: {address!r}") from None
+    if not 1 <= len(address) <= ROUTING_ADDRESS_FIELD:
+        raise ValueError(f"routing address must be 1-{ROUTING_ADDRESS_FIELD} bytes, got {len(address)}")
+    return bytes(address)
+
+
+def build_routing_tsaps(local_tsap: int, subnet: tuple[int, int], address: bytes, target_tsap: int) -> tuple[bytes, bytes]:
+    """Return the calling and called TSAP values of a routed Connection Request."""
+    calling = bytes([1, 0, 0, 2]) + bytes(22) + struct.pack(">H", local_tsap)
+    called = (
+        bytes([1, 6, len(address), 2])
+        + struct.pack(">HHH", subnet[0], 0, subnet[1])
+        + address.ljust(ROUTING_ADDRESS_FIELD, b"\x00")
+        + struct.pack(">H", target_tsap)
+    )
+    return calling, called
+
+
 class ISOTCPConnection:
     """
     ISO on TCP connection implementation.
@@ -62,10 +125,6 @@ class ISOTCPConnection:
     COTP_PARAM_PDU_SIZE = 0xC0
     COTP_PARAM_CALLING_TSAP = 0xC1
     COTP_PARAM_CALLED_TSAP = 0xC2
-
-    # S7 routing parameter codes
-    COTP_PARAM_SUBNET_ID = 0xC6
-    COTP_PARAM_ROUTING_TSAP = 0xC7
 
     # How long disconnect() waits, after closing its sending side, for the peer to close
     # the connection too before it closes the socket itself (#972).
@@ -106,7 +165,8 @@ class ISOTCPConnection:
 
         # Routing parameters (set via connect_routed)
         self._routing: bool = False
-        self._subnet_id: int = 0
+        self._subnet_id: tuple[int, int] = (0, 0)
+        self._routing_address: bytes = b""
         self._routing_tsap: int = 0
 
     def set_receive_timeout(self, timeout: float) -> None:
@@ -115,25 +175,34 @@ class ISOTCPConnection:
         if self.socket is not None:
             self.socket.settimeout(timeout)
 
-    def set_routing(self, subnet_id: int, dest_rack: int, dest_slot: int) -> None:
+    def set_routing(
+        self,
+        subnet_id: Union[int, str],
+        dest_rack: int,
+        dest_slot: int,
+        dest_address: Union[int, str, bytes],
+        connection_type: int = 1,
+    ) -> None:
         """Configure S7 routing parameters for multi-subnet access.
 
-        When routing is enabled, the COTP Connection Request includes
-        additional parameters that instruct the gateway PLC to forward
-        the connection to a target PLC on another subnet.
+        When routing is enabled, the COTP Connection Request carries the target's
+        S7 subnet ID and address in extended calling and called TSAPs, which
+        instruct the gateway to forward the connection to a PLC on another subnet.
 
         .. warning:: This method is experimental and may change in future versions.
 
         Args:
-            subnet_id: Subnet ID of the target network (2 bytes)
+            subnet_id: S7 subnet ID of the target network, as ``"0152-0013"`` or ``0x01520013``
             dest_rack: Rack number of the destination PLC
             dest_slot: Slot number of the destination PLC
+            dest_address: Address of the destination PLC on its subnet: an MPI/PROFIBUS
+                address (``int``) or an IPv4 address (``str``)
+            connection_type: Connection type of the destination TSAP (1 = PG, 2 = OP, 3 = S7 basic)
         """
+        self._subnet_id = parse_subnet_id(subnet_id)
+        self._routing_address = routing_address(dest_address)
+        self._routing_tsap = (connection_type << 8) | (dest_rack << 5) | dest_slot
         self._routing = True
-        self._subnet_id = subnet_id & 0xFFFF
-        # Routing TSAP encodes the final target rack/slot the same way
-        # as a normal remote TSAP.
-        self._routing_tsap = 0x0100 | (dest_rack << 5) | dest_slot
 
     def connect(self, timeout: float = 5.0) -> None:
         """
@@ -348,14 +417,17 @@ class ISOTCPConnection:
         # PDU Size parameter (ISO 8073 code, e.g. 0x0A = 1024 bytes)
         pdu_size_param = struct.pack(">BBB", self.COTP_PARAM_PDU_SIZE, 1, self.tpdu_size)
 
-        parameters = calling_tsap + called_tsap + pdu_size_param
-
-        # Append routing parameters when routing is enabled
         if self._routing:
-            subnet_param = struct.pack(">BBH", self.COTP_PARAM_SUBNET_ID, 2, self._subnet_id)
-            routing_tsap_param = struct.pack(">BBH", self.COTP_PARAM_ROUTING_TSAP, 2, self._routing_tsap)
-            parameters += subnet_param + routing_tsap_param
-            logger.debug(f"COTP CR with routing: subnet={self._subnet_id:#06x}, routing_tsap={self._routing_tsap:#06x}")
+            # The target travels in the TSAPs themselves (see build_routing_tsaps)
+            calling, called = build_routing_tsaps(self.local_tsap, self._subnet_id, self._routing_address, self._routing_tsap)
+            calling_tsap = struct.pack(">BB", self.COTP_PARAM_CALLING_TSAP, len(calling)) + calling
+            called_tsap = struct.pack(">BB", self.COTP_PARAM_CALLED_TSAP, len(called)) + called
+            logger.debug(
+                f"COTP CR with routing: subnet={self._subnet_id[0]:04x}-{self._subnet_id[1]:04x}, "
+                f"target TSAP={self._routing_tsap:#06x}"
+            )
+
+        parameters = calling_tsap + called_tsap + pdu_size_param
 
         # Update PDU length to include parameters
         total_length = 6 + len(parameters)

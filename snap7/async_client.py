@@ -16,7 +16,7 @@ from typing import List, Any, Optional, Tuple, Type, Union
 from types import TracebackType
 from datetime import datetime
 
-from .connection import TPDUSize
+from .connection import TPDUSize, build_routing_tsaps, parse_subnet_id, routing_address
 from .s7protocol import S7Protocol, S7UserDataGroup, S7UserDataSubfunction, get_return_code_description
 from .datatypes import S7DataTypes, S7WordLen
 from .error import S7Error, S7ConnectionError, S7ProtocolError, S7TimeoutError
@@ -72,8 +72,6 @@ class AsyncISOTCPConnection:
     COTP_PARAM_PDU_SIZE = 0xC0
     COTP_PARAM_CALLING_TSAP = 0xC1
     COTP_PARAM_CALLED_TSAP = 0xC2
-    COTP_PARAM_SUBNET_ID = 0xC6
-    COTP_PARAM_ROUTING_TSAP = 0xC7
 
     def __init__(
         self,
@@ -100,18 +98,29 @@ class AsyncISOTCPConnection:
 
         # Routing parameters (set via set_routing)
         self._routing: bool = False
-        self._subnet_id: int = 0
+        self._subnet_id: tuple[int, int] = (0, 0)
+        self._routing_address: bytes = b""
         self._routing_tsap: int = 0
 
     def set_receive_timeout(self, timeout: float) -> None:
         """Set how long a receive waits for data, in seconds, from now on."""
         self.timeout = timeout
 
-    def set_routing(self, subnet_id: int, dest_rack: int, dest_slot: int) -> None:
-        """Configure S7 routing parameters for multi-subnet access (experimental)."""
+    def set_routing(
+        self,
+        subnet_id: Union[int, str],
+        dest_rack: int,
+        dest_slot: int,
+        dest_address: Union[int, str, bytes],
+        connection_type: int = 1,
+    ) -> None:
+        """Configure S7 routing parameters for multi-subnet access (experimental).
+
+        See :meth:`snap7.connection.ISOTCPConnection.set_routing`."""
+        self._subnet_id = parse_subnet_id(subnet_id)
+        self._routing_address = routing_address(dest_address)
+        self._routing_tsap = (connection_type << 8) | (dest_rack << 5) | dest_slot
         self._routing = True
-        self._subnet_id = subnet_id & 0xFFFF
-        self._routing_tsap = 0x0100 | (dest_rack << 5) | dest_slot
 
     async def connect(self, timeout: float = 5.0) -> None:
         """Establish ISO on TCP connection."""
@@ -280,10 +289,11 @@ class AsyncISOTCPConnection:
         calling_tsap = struct.pack(">BBH", self.COTP_PARAM_CALLING_TSAP, 2, self.local_tsap)
         called_tsap = struct.pack(">BBH", self.COTP_PARAM_CALLED_TSAP, 2, self.remote_tsap)
         pdu_size_param = struct.pack(">BBB", self.COTP_PARAM_PDU_SIZE, 1, self.tpdu_size)
-        parameters = calling_tsap + called_tsap + pdu_size_param
         if self._routing:
-            parameters += struct.pack(">BBH", self.COTP_PARAM_SUBNET_ID, 2, self._subnet_id)
-            parameters += struct.pack(">BBH", self.COTP_PARAM_ROUTING_TSAP, 2, self._routing_tsap)
+            calling, called = build_routing_tsaps(self.local_tsap, self._subnet_id, self._routing_address, self._routing_tsap)
+            calling_tsap = struct.pack(">BB", self.COTP_PARAM_CALLING_TSAP, len(calling)) + calling
+            called_tsap = struct.pack(">BB", self.COTP_PARAM_CALLED_TSAP, len(called)) + called
+        parameters = calling_tsap + called_tsap + pdu_size_param
         total_length = 6 + len(parameters)
         cr_pdu = struct.pack(">B", total_length) + base_pdu[1:] + parameters
 
@@ -553,11 +563,13 @@ class AsyncClient(ClientMixin):
         host: str,
         router_rack: int,
         router_slot: int,
-        subnet: int,
+        subnet: Union[int, str],
         dest_rack: int,
         dest_slot: int,
         port: int = 102,
         timeout: float = 5.0,
+        *,
+        dest_address: Union[int, str, bytes],
     ) -> "AsyncClient":
         """Connect to an S7 PLC via a routing gateway on another subnet.
 
@@ -567,11 +579,14 @@ class AsyncClient(ClientMixin):
             host: IP address of the routing gateway PLC
             router_rack: Rack number of the gateway PLC
             router_slot: Slot number of the gateway PLC
-            subnet: Subnet ID of the target network (0x0000-0xFFFF)
+            subnet: S7 subnet ID of the target network, as shown in STEP 7 or TIA Portal
+                (``"0152-0013"``), or as one 32-bit ``int`` (``0x01520013``)
             dest_rack: Rack number of the destination PLC
             dest_slot: Slot number of the destination PLC
             port: TCP port (default 102)
             timeout: Connection timeout in seconds
+            dest_address: Address of the destination PLC on its subnet: an MPI/PROFIBUS
+                address (``int``) or an IPv4 address (``str``)
 
         Returns:
             Self for method chaining
@@ -591,7 +606,7 @@ class AsyncClient(ClientMixin):
             self.connection = AsyncISOTCPConnection(
                 host=host, port=port, local_tsap=self.local_tsap, remote_tsap=self.remote_tsap
             )
-            self.connection.set_routing(subnet, dest_rack, dest_slot)
+            self.connection.set_routing(subnet, dest_rack, dest_slot, dest_address, self.connection_type)
             await self.connection.connect(timeout=timeout)
 
             await self._setup_communication()
@@ -600,7 +615,7 @@ class AsyncClient(ClientMixin):
             self._exec_time = int((time.time() - start_time) * 1000)
             logger.info(
                 f"Connected (routed) to {host}:{port} via rack {router_rack} slot {router_slot}, "
-                f"subnet {subnet:#06x} -> rack {dest_rack} slot {dest_slot}"
+                f"subnet {subnet} -> {dest_address!r} rack {dest_rack} slot {dest_slot}"
             )
         except Exception as e:
             await self.disconnect()

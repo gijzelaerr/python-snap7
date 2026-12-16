@@ -17,12 +17,16 @@ from snap7.type import SrvArea
 
 from .conftest import get_free_tcp_port
 
-STRESS_PORT = get_free_tcp_port()
+# Picked when the server starts, not at import: on macOS a port chosen at
+# collection time can be taken as an outgoing client port by earlier tests.
+STRESS_PORT = 0
 
 
 @pytest.fixture(scope="module")
 def stress_server():  # type: ignore[no-untyped-def]
     """Start a server with multiple DBs for stress testing."""
+    global STRESS_PORT
+    STRESS_PORT = get_free_tcp_port()
     srv = Server()
     for db_num in range(1, 6):
         data = bytearray(256)
