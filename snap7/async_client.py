@@ -1307,25 +1307,34 @@ class AsyncClient(ClientMixin):
             if response["sequence"] != int.from_bytes(request[4:6], "big") or response.get("raw_parameters") != bytes((0x1A,)):
                 raise S7ProtocolError("Invalid request-download acknowledgement")
 
-            offset = 0
-            max_slice = self.pdu_length - 18
-            if max_slice <= 0:
-                raise S7ProtocolError("Negotiated PDU is too small for download")
-            for _ in range(1000):
-                request_data = await conn.receive_data()
-                sequence = self.protocol.parse_download_service_request(request_data, 0x1B, block_num)
-                fragment = bytes(data[offset : offset + max_slice])
-                offset += len(fragment)
-                is_last = offset == len(data)
-                await self._send_data(conn, self.protocol.build_download_fragment_response(sequence, is_last, fragment))
-                if is_last:
-                    break
-            else:
-                raise S7ProtocolError("Download exceeded fragment limit")
+            # The PLC has started the download and now drives it. If it fails
+            # here, the PLC's download stays open on this connection, and the PLC
+            # refuses every other job on it, so the connection is closed.
+            try:
+                offset = 0
+                max_slice = self.pdu_length - 18
+                if max_slice <= 0:
+                    raise S7ProtocolError("Negotiated PDU is too small for download")
+                for _ in range(1000):
+                    request_data = await conn.receive_data()
+                    sequence = self.protocol.parse_download_service_request(request_data, 0x1B, block_num)
+                    fragment = bytes(data[offset : offset + max_slice])
+                    offset += len(fragment)
+                    is_last = offset == len(data)
+                    await self._send_data(conn, self.protocol.build_download_fragment_response(sequence, is_last, fragment))
+                    if is_last:
+                        break
+                else:
+                    raise S7ProtocolError("Download exceeded fragment limit")
 
-            request_data = await conn.receive_data()
-            sequence = self.protocol.parse_download_service_request(request_data, 0x1C, block_num)
-            await self._send_data(conn, self.protocol.build_download_ended_response(sequence))
+                request_data = await conn.receive_data()
+                sequence = self.protocol.parse_download_service_request(request_data, 0x1C, block_num)
+                await self._send_data(conn, self.protocol.build_download_ended_response(sequence))
+            except BaseException:
+                logger.warning("Download failed after the PLC started it; closing the connection")
+                await conn.disconnect()
+                self.connected = False
+                raise
 
         logger.info(f"Downloaded {len(data)} bytes to block {block_num}")
         return 0

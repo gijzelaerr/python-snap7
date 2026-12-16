@@ -6,6 +6,10 @@ Unreleased
 
 ### Bug fixes
 
+* `download()` and `AsyncClient.download()` now close the connection when a download fails after the PLC
+  acknowledged REQUEST_DOWNLOAD. The PLC's download then stayed open on the live connection, and the PLC (and the
+  emulator) refused every later job on it with `0x8104` until the client disconnected. With `auto_reconnect=True`
+  the next operation reconnects (#1046).
 * `AsyncClient` no longer fails a request with "Max stale packet retries" after more than three earlier requests
   were cancelled (for example by `asyncio.wait_for`) once they had been sent. Their replies still arrive first, and
   each counted as a stale packet against the next request although its own reply was on the way. The client now
