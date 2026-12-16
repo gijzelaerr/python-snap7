@@ -6,6 +6,12 @@ Unreleased
 
 ### Bug fixes
 
+* `connect_routed()` now sends the S7 subnet ID and the target's address inside the Connection Request's calling and
+  called TSAPs, in libnodave's layout. It sent them as COTP parameters 0xC6 and 0xC7, which ISO 8073 defines as option
+  selection and alternative protocol classes, and named no target address, so a gateway could connect to itself instead.
+  **Upgrade:** `connect_routed()` needs the keyword argument `dest_address` (MPI/PROFIBUS or IPv4 address of the
+  target), `subnet` also takes the two-part form `"0152-0013"`, `set_routing()` takes `dest_address`, and
+  `COTP_PARAM_SUBNET_ID` and `COTP_PARAM_ROUTING_TSAP` are removed (#1042).
 * `read_diagnostic_buffer()` now decodes the SZL 0x00A0 reply as Siemens documents it. It took the 4-byte
   partial-list header (`LENTHDR`, `N_DR`) for the start of the first record, and it read each record's time stamp
   from bytes 2–9 and its `info` from bytes 10–19. It now skips the header, reads `info` from bytes 2–11 and the
