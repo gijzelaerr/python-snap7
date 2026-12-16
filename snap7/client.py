@@ -34,7 +34,14 @@ from .optimizer import ReadItem, ReadPacket, sort_items, merge_items, packetize,
 from .rate_limiter import RateLimitAlgorithm, RateLimitBehavior, RequestRateLimiter
 from .tags import Tag, decode_tag, encode_tag
 
-from .szl import parse_cp_info_szl, parse_cpu_info_szl, parse_cpu_state_szl, parse_order_code_szl, parse_protection_szl
+from .szl import (
+    diagnostic_buffer_records,
+    parse_cp_info_szl,
+    parse_cpu_info_szl,
+    parse_cpu_state_szl,
+    parse_order_code_szl,
+    parse_protection_szl,
+)
 from .type import (
     Area,
     Block,
@@ -2238,29 +2245,31 @@ class Client(ClientMixin):
         """
         # SZL ID 0x00A0, index 0 = diagnostic buffer
         szl = self.read_szl(0x00A0, 0)
-        raw = bytes(szl.Data[: szl.Header.LengthDR])
-
-        return self._parse_diagnostic_buffer(raw)
+        return self._parse_diagnostic_buffer(diagnostic_buffer_records(szl))
 
     @classmethod
     def _parse_diagnostic_buffer(cls, raw: bytes) -> list[dict[str, Any]]:
-        """Decode raw SZL 0x00A0 data into diagnostic entries."""
+        """Decode SZL 0x00A0 records (without the partial-list header) into diagnostic entries.
+
+        Each 20-byte record is the event ID (2 bytes), the event information (10 bytes)
+        and the DATE_AND_TIME time stamp (8 bytes), in that order (Siemens, "SZL-ID
+        W#16#xyA0 - Diagnostic buffer").
+        """
         entries: list[dict[str, Any]] = []
-        # Each diagnostic entry is 20 bytes
         entry_size = 20
         offset = 0
         while offset + entry_size <= len(raw):
             event_id = struct.unpack(">H", raw[offset : offset + 2])[0]
 
-            # BCD-encoded timestamp at offset 2..9
-            ts_bytes = raw[offset + 2 : offset + 10]
+            # Event information at offset 2..11
+            info = raw[offset + 2 : offset + 12]
+
+            # BCD-encoded DATE_AND_TIME time stamp at offset 12..19
+            ts_bytes = raw[offset + 12 : offset + entry_size]
             try:
                 ts = cls._parse_bcd_timestamp(ts_bytes)
             except Exception:
                 ts = None
-
-            # Additional info at offset 10..19
-            info = raw[offset + 10 : offset + entry_size]
 
             entries.append(
                 {
