@@ -470,6 +470,21 @@ class DB:
         return self._bytearray
 
 
+def _byte_offset(byte_index: Union[str, int, float]) -> int:
+    """The byte part of a specification index such as ``4``, ``"4"`` or ``"4.0"``, as an exact integer.
+
+    The whole part of a decimal index is read with ``int()``, so an index of 16 or more digits is not rounded
+    through a float. Anything else (``"1e2"``, a float) is still read through ``float()``, as before.
+    """
+    if isinstance(byte_index, str):
+        whole = byte_index.strip().split(".", 1)[0]
+        try:
+            return int(whole)
+        except ValueError:
+            return int(float(byte_index))
+    return int(byte_index)
+
+
 class Row:
     """
     Provide ROW API for DB bytearray
@@ -575,9 +590,7 @@ class Row:
         Returns:
             Amount of bytes to ignore.
         """
-        # add float typ to avoid error because of
-        # the variable address with decimal point(like 0.0 or 4.0)
-        return int(float(byte_index)) - self.layout_offset + self.db_offset
+        return _byte_offset(byte_index) - self.layout_offset + self.db_offset
 
     def get_value(self, byte_index: Union[str, int], type_: str) -> ValueType:
         """Gets the value for a specific type.
@@ -674,6 +687,9 @@ class Row:
         """
 
         bytearray_ = self.get_bytearray()
+
+        # set parsing non case-sensitive, as get_value does
+        type_ = type_.upper()
 
         if type_ == "BOOL" and isinstance(value, bool):
             byte_index, bool_index = str(byte_index).split(".")

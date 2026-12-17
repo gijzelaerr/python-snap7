@@ -6,6 +6,10 @@ Unreleased
 
 ### Bug fixes
 
+* `Row.set_value()` (and `row["name"] = value`) now reads the type case-insensitively, as `Row.get_value()` already
+  did. A member specified as `Int` or `Bool` could be read but not written: `set_value` raised `ValueError`. `Row`
+  also reads a specification index of 16 or more digits exactly; it went through `float()`, so
+  `12345678901234567` named byte `12345678901234568` (#1048).
 * `Partner.b_recv()` and the partner's background receiver now check a BSEND fragment before acknowledging it. A
   block whose fragments did not add up to the announced length was refused after its last fragment had been
   acknowledged, so the sender's `b_send()` reported the block as delivered while the receiver dropped it. Now the
