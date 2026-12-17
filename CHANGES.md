@@ -9,7 +9,7 @@ Unreleased
 * `Row.set_value()` (and `row["name"] = value`) now reads the type case-insensitively, as `Row.get_value()` already
   did. A member specified as `Int` or `Bool` could be read but not written: `set_value` raised `ValueError`. `Row`
   also reads a specification index of 16 or more digits exactly; it went through `float()`, so
-  `12345678901234567` named byte `12345678901234568` (#PR).
+  `12345678901234567` named byte `12345678901234568` (#1048).
 * `download()` and `AsyncClient.download()` now close the connection when a download fails after the PLC
   acknowledged REQUEST_DOWNLOAD. The PLC's download then stayed open on the live connection, and the PLC (and the
   emulator) refused every later job on it with `0x8104` until the client disconnected. With `auto_reconnect=True`
