@@ -1705,6 +1705,28 @@ def test_row_set_value_refuses_a_short_buffer() -> None:
     assert len(row.get_bytearray()) == 1
 
 
+@pytest.mark.util
+def test_row_set_value_ignores_type_case() -> None:
+    row = Row(bytearray(3), "0 value Int\n2.3 flag Bool")
+    row["value"] = 513
+    row["flag"] = True
+    assert row.get_bytearray() == bytearray([0x02, 0x01, 0x08])
+    assert row["value"] == 513
+    assert row["flag"] is True
+
+
+@pytest.mark.util
+def test_row_offset_of_a_long_index_is_exact() -> None:
+    # 12345678901234567 is not a float: int(float(...)) read it as 12345678901234568.
+    start = 12345678901234566
+    row = Row(bytearray([0, 0, 0x12, 0x34]), "12345678901234568 value INT", layout_offset=start)
+    assert row.get_offset("12345678901234568") == 2
+    assert row.get_offset("12345678901234567.0") == 1
+    assert row["value"] == 0x1234
+    assert row.get_offset(4) == 4 - start
+    assert row.get_offset("4.0") == 4 - start
+
+
 if __name__ == "__main__":
     unittest.main()
 
