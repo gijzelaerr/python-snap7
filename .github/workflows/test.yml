@@ -47,8 +47,8 @@ jobs:
         run: uv run pytest --cov=snap7 --cov-report=term
 
   lean-conformance:
-    # Differential check against s7-lean's conformance corpus, generated from its proved model.
-    # Bump the ref together with tools/lean_conformance_known.json.
+    # Differential checks against s7-lean, whose models are proved in Lean: its conformance corpus and
+    # its fuzzers. Bump the ref together with tools/lean_conformance_known.json.
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -57,7 +57,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: gijzelaerr/s7-lean
-          ref: 0abcef72df0f2cf025ee25cc7fa7cb27cf089993
+          ref: 32145e999ee21148abb1be2e4b84494c86701dd0
           path: s7-lean
           persist-credentials: false
       - name: Set up Python
@@ -68,3 +68,20 @@ jobs:
         run: python -m pip install .
       - name: Compare with s7-lean's conformance corpus
         run: python tools/check_lean_conformance.py s7-lean
+      - name: Build s7-lean's decoder oracle
+        uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: s7-lean
+          build-args: s7-lean-decode
+          test: false
+          lint: false
+      - name: Install pnio-dcp (for the discovery fuzzer)
+        run: python -m pip install pnio-dcp
+      # Every s7-lean differential fuzzer (tag addresses, values, server, partner, PPI, optimizer, SZL, ...)
+      # against this checkout, three seeds. A failure names the fuzzer and seed that replay it.
+      - name: Differential fuzzers against s7-lean's models
+        working-directory: s7-lean
+        run: |
+          status=0
+          for seed in 1 2 3; do python integration/fuzz_all.py --seed "$seed" || status=1; done
+          exit "$status"
