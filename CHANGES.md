@@ -6,6 +6,10 @@ Unreleased
 
 ### Bug fixes
 
+* `Partner.b_recv()` and the partner's background receiver now check a BSEND fragment before acknowledging it. A
+  block whose fragments did not add up to the announced length was refused after its last fragment had been
+  acknowledged, so the sender's `b_send()` reported the block as delivered while the receiver dropped it. Now the
+  bad fragment gets no acknowledgement, so the sender's `b_send()` does not report success (#1047).
 * `download()` and `AsyncClient.download()` now close the connection when a download fails after the PLC
   acknowledged REQUEST_DOWNLOAD. The PLC's download then stayed open on the live connection, and the PLC (and the
   emulator) refused every later job on it with `0x8104` until the client disconnected. With `auto_reconnect=True`

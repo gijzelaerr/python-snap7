@@ -536,9 +536,8 @@ class Partner:
                 else:
                     sequence = par_seq_num
 
-                ack = self._build_partner_ack(pdu_ref, sequence)
-                conn.send_data(ack)
-
+                # Check the fragment before acknowledging it: the acknowledgement of
+                # the last fragment tells the sender that the whole block arrived.
                 if par_last_unit == 0:
                     last_segment = True
                     if fragmented:
@@ -549,14 +548,18 @@ class Partner:
                 else:
                     fragmented = True
                     reassembled += bytearray(received)
-                    if sock_timeout is not None:
-                        conn.socket.settimeout(sock_timeout)  # Set timeout for next segment
 
                 if len(reassembled) > 65534 or len(received) > 65534:
                     raise S7Error("Received b_send data too long (>65534 bytes)")
 
                 if len(reassembled) > bsend_lengh:
                     raise S7Error("Received b_send data too long (>announced length)")
+
+                ack = self._build_partner_ack(pdu_ref, sequence)
+                conn.send_data(ack)
+
+                if not last_segment and sock_timeout is not None:
+                    conn.socket.settimeout(sock_timeout)  # Set timeout for next segment
             else:  # u_send
                 if fragmented:
                     raise S7Error("Received u_send data during a fragmented `bsend` reception")
