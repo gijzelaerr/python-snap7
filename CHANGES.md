@@ -11,7 +11,7 @@ Unreleased
   names the request's function group, subfunction and sequence and carries the error code (such as `0x8104`) in the
   parameter error field, so a client that checks the group sees the error instead of a mismatch. Block numbers and
   download sizes must be ASCII digits: `int()` read ` +1_2` as block 12, and a download whose declared size read as
-  `-00001` was acknowledged and could never complete, refusing every later job on the connection (#PR).
+  `-00001` was acknowledged and could never complete, refusing every later job on the connection (#1049).
 * `Row.set_value()` (and `row["name"] = value`) now reads the type case-insensitively, as `Row.get_value()` already
   did. A member specified as `Int` or `Bool` could be read but not written: `set_value` raised `ValueError`. `Row`
   also reads a specification index of 16 or more digits exactly; it went through `float()`, so
