@@ -43,6 +43,18 @@ _EVENT_QUEUE_CAPACITY = 1024
 _ITEM_ACCESS_NOT_ALLOWED = 0x03
 
 
+def _ascii_decimal(raw: bytes) -> int:
+    """A block number or size written as ASCII digits, such as ``b"00012"``.
+
+    Raises:
+        ValueError: If any byte is not an ASCII digit: ``int()`` would also take a sign, spaces,
+            underscores and non-ASCII digits, so ``b" +1_2"`` named block 12 and ``b"-00001"`` a negative size.
+    """
+    if not raw or any(b not in b"0123456789" for b in raw):
+        raise ValueError(f"not an ASCII decimal number: {raw!r}")
+    return int(raw)
+
+
 class ServerState(IntEnum):
     """S7 server states."""
 
@@ -1237,6 +1249,10 @@ class Server:
                 logger.info(f"Copy RAM to ROM requested from {client_address}")
             elif pi_service == b"_GARB":
                 logger.info(f"Compress memory requested from {client_address}")
+            elif pi_service == b"_DELE":
+                # Acknowledged without effect: the emulator keeps its registered areas, and a delete
+                # is not a start, so the CPU state stays as it is.
+                logger.info(f"Delete block requested from {client_address}")
             elif len(params) >= 2:
                 # Has restart type parameter - start operation
                 restart_type = params.get("restart_type", 1)
@@ -2063,7 +2079,8 @@ class Server:
         data_section = request.get("data", {})
         raw_data = data_section.get("data", b"")
 
-        if len(raw_data) != 10 or raw_data[:2] != b"\x00\x19":
+        # Byte 1 is the century, 0x19 or 0x20: the emulator's own clock reads with 0x20 from 2000 on.
+        if len(raw_data) != 10 or raw_data[0] != 0x00 or raw_data[1] not in (0x19, 0x20):
             return self._build_userdata_error_response(request, 0x8104)
 
         def from_bcd(value: int) -> int:
@@ -2257,8 +2274,8 @@ class Server:
             # Snap7 format: 0x30 + type + 5-digit ASCII number + 'A'
             requested_type = raw_data[1]
             try:
-                block_number = int(raw_data[2:7].decode("ascii"))
-            except (ValueError, UnicodeDecodeError):
+                block_number = _ascii_decimal(raw_data[2:7])
+            except ValueError:
                 block_number = 1
         elif len(raw_data) >= 3:
             # Old format: type(1) + number(2) + filesystem(1)
@@ -2317,26 +2334,26 @@ class Server:
         Returns:
             Error response PDU
         """
-        # USER_DATA response format is different from standard response
-        # Parameter section (12-byte format per TS7Params7)
+        # The reply names the request's group, subfunction and sequence, like a success reply, and
+        # carries the error code in the parameters' error field, where clients look for it.
+        userdata_params = self._parse_userdata_parameters(request)
         param_data = struct.pack(
-            ">BBBBBBBBBBBB",
+            ">BBBBBBBBBBH",
             0x00,  # Reserved
             0x01,  # Parameter count
             0x12,  # Type/length header
             0x08,  # Length (8 bytes following)
             0x12,  # Method (response)
-            0x84,  # Type (8=response) | Group (4=SZL, but used for error)
-            0x01,  # Subfunction
-            0x00,  # Sequence
+            0x80 | (userdata_params.get("group", 0) & 0x0F),  # Type (8=response) | Group
+            userdata_params.get("subfunction", 0) & 0xFF,  # Subfunction
+            userdata_params.get("sequence", 0) & 0xFF,  # Sequence
             0x00,  # Data unit reference
             0x00,  # Last data unit
-            0x00,  # Error code high
-            0x00,  # Error code low
+            error_code & 0xFFFF,  # Error code
         )
 
-        # Data section: return code only (error code in transport format)
-        data_section = struct.pack(">BBH", (error_code >> 8) & 0xFF, 0x00, 0)
+        # Data section: "object does not exist", no data
+        data_section = struct.pack(">BBH", 0x0A, 0x00, 0)
 
         # Build S7 header for USERDATA (10 bytes, no error_class/error_code in header)
         header = struct.pack(
@@ -2439,8 +2456,8 @@ class Server:
                 return self._build_error_response(request, 0x8104)
             block_type = raw_params[11]
             try:
-                block_num = int(raw_params[12:17].decode("ascii"))
-            except (UnicodeDecodeError, ValueError):
+                block_num = _ascii_decimal(raw_params[12:17])
+            except ValueError:
                 return self._build_error_response(request, 0x8104)
 
             logger.info(f"Start upload request from {client_address}: type={block_type:#02x}, num={block_num}")
@@ -2635,10 +2652,10 @@ class Server:
                 return self._build_error_response(request, 0x8104)
             try:
                 block_type = raw_params[11]
-                block_num = int(raw_params[12:17].decode("ascii"))
-                declared_size = int(raw_params[20:26].decode("ascii"))
-                mc7_size = int(raw_params[26:32].decode("ascii"))
-            except (UnicodeDecodeError, ValueError):
+                block_num = _ascii_decimal(raw_params[12:17])
+                declared_size = _ascii_decimal(raw_params[20:26])
+                mc7_size = _ascii_decimal(raw_params[26:32])
+            except ValueError:
                 return self._build_error_response(request, 0x8104)
 
             logger.info(f"Request download from {client_address}: type={block_type:#02x}, num={block_num}")

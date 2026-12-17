@@ -6,6 +6,12 @@ Unreleased
 
 ### Bug fixes
 
+* The server emulator no longer starts the CPU on a delete-block job: only a hot or cold start does. It accepts the
+  century byte 0x20 when a client sets its clock, as it sends 0x20 itself from 2000 on. A USER_DATA error reply now
+  names the request's function group, subfunction and sequence and carries the error code (such as `0x8104`) in the
+  parameter error field, so a client that checks the group sees the error instead of a mismatch. Block numbers and
+  download sizes must be ASCII digits: `int()` read ` +1_2` as block 12, and a download whose declared size read as
+  `-00001` was acknowledged and could never complete, refusing every later job on the connection (#PR).
 * `Row.set_value()` (and `row["name"] = value`) now reads the type case-insensitively, as `Row.get_value()` already
   did. A member specified as `Int` or `Bool` could be read but not written: `set_value` raised `ValueError`. `Row`
   also reads a specification index of 16 or more digits exactly; it went through `float()`, so
