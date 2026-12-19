@@ -9,7 +9,7 @@ Unreleased
 * `discover()` and `identify()` now ignore a DCP response that pnio-dcp cannot parse. pnio-dcp raises on a malformed
   frame (a truncated block, a name that is not UTF-8), and that ended the whole `discover()` call: one device sending
   a bad Identify response hid every other device on the network. Such a frame is now logged at debug level and
-  dropped (#PR).
+  dropped (#1052).
 * The server emulator no longer starts the CPU on a delete-block job: only a hot or cold start does. It accepts the
   century byte 0x20 when a client sets its clock, as it sends 0x20 itself from 2000 on. A USER_DATA error reply now
   names the request's function group, subfunction and sequence and carries the error code (such as `0x8104`) in the
