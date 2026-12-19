@@ -57,7 +57,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: gijzelaerr/s7-lean
-          ref: 32145e999ee21148abb1be2e4b84494c86701dd0
+          ref: 22ca438e09feba7eefc1b8cf8fa02146e752cf68
           path: s7-lean
           persist-credentials: false
       - name: Set up Python
