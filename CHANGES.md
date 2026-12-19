@@ -6,6 +6,12 @@ Unreleased
 
 ### Bug fixes
 
+* nodeS7 text is now written only for tags nodeS7 can name, so it always reads back as the same tag. `str()` of a
+  `NodeS7Tag` and the nodeS7 renderer wrote text that read back as another tag, or not at all: an array lost its
+  count (`DB1:0:INT[5]` became `DB1,I0`), an FSTRING became a WSTRING (`DB1,WS0.8`), `STRING[020]` became
+  `STRING[20]`, and a type without a nodeS7 typecode was written by name (`DB1,UINT0`), which does not parse. The
+  renderer now raises `ValueError` for such tags, and `str()` of a `NodeS7Tag` built directly with one falls back to
+  PLC4X syntax, which `parse_tag()` reads back (#1054).
 * `discover()` and `identify()` now ignore a DCP response that pnio-dcp cannot parse. pnio-dcp raises on a malformed
   frame (a truncated block, a name that is not UTF-8), and that ended the whole `discover()` call: one device sending
   a bad Identify response hid every other device on the network. Such a frame is now logged at debug level and
