@@ -1,6 +1,9 @@
 """Tests for PROFINET DCP network discovery."""
 
 import dataclasses
+import struct
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -117,6 +120,66 @@ class TestDiscover:
         assert len(devices) == 3
         assert devices[0].name == "plc-0"
         assert devices[2].ip == "192.168.1.12"
+
+    def test_discover_ignores_a_frame_pnio_dcp_cannot_parse(self) -> None:
+        """One malformed response must not end discovery of the other devices."""
+        good = SimpleNamespace(name_of_station="plc-1", IP="192.168.1.10", MAC="00:1b:1b:12:34:56")
+
+        class FakeDCP:
+            def __init__(self, ip: str) -> None:
+                self.identify_all_timeout = 7
+
+            def _DCP__parse_raw_packet(self, raw_packet: bytes, set_request: bool) -> Any:
+                if raw_packet == b"bad":
+                    raise struct.error("unpack requires a buffer of 4 bytes")
+                return good
+
+            def identify_all(self, timeout: int | None = None) -> list[Any]:
+                # As pnio-dcp's identify_all: every frame received goes through __parse_raw_packet.
+                return [d for d in (self._DCP__parse_raw_packet(f, False) for f in (b"bad", b"good")) if d]
+
+        with patch.dict("sys.modules", {"pnio_dcp": SimpleNamespace(DCP=FakeDCP)}):
+            devices = discover("192.168.1.1", timeout=1.0)
+
+        assert [d.name for d in devices] == ["plc-1"]
+
+    def test_discover_with_pnio_dcp_skips_malformed_frames(self) -> None:
+        """Against pnio-dcp itself: responses it raises on are dropped, a good one is still read."""
+        pnio_dcp = pytest.importorskip("pnio_dcp")
+        from pnio_dcp.pnio_dcp import DCP
+
+        host = bytes.fromhex("020000000001")
+        plc = bytes.fromhex("001b1b123456")
+        frames: list[bytes] = []
+
+        class FakeSocket:
+            def send(self, data: bytes) -> None:
+                # The Identify request: answer it with the xid it carries.
+                xid = bytes(data)[18:22]
+                name = b"plc-1"
+                block = struct.pack(">BBHH", 2, 2, 2 + len(name), 0) + name + b"\x00" * (len(name) % 2)
+                body = struct.pack(">HBB", 0xFEFF, 5, 1) + xid + struct.pack(">HH", 0, len(block))
+                good = host + plc + b"\x88\x92" + body + block
+                bad_name = good[: -len(block) + 6] + b"\xff\xfe\xfd\xfc\xfb\x00"  # UnicodeDecodeError
+                cut_block = good[: -len(block)] + b"\x02\x02\x00"  # struct.error on the block header
+                frames[:] = [bad_name, cut_block, good]
+
+            def recv(self) -> bytes | None:
+                return frames.pop(0) if frames else None
+
+        def make_dcp(ip: str) -> DCP:
+            dcp = DCP.__new__(DCP)
+            dcp.src_mac = ":".join(f"{b:02x}" for b in host)
+            dcp.default_timeout = 1
+            dcp.identify_all_timeout = 1
+            dcp._DCP__xid = 0x1234
+            dcp._DCP__socket = FakeSocket()
+            return dcp
+
+        with patch.object(pnio_dcp, "DCP", make_dcp):
+            devices = discover("192.168.1.1", timeout=1.0)
+
+        assert [(d.name, d.mac) for d in devices] == [("plc-1", "00:1b:1b:12:34:56")]
 
 
 @pytest.mark.util

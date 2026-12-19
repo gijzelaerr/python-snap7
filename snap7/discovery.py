@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,30 @@ class Device:
         return f"{self.name} ({self.ip}) [{self.mac}]"
 
 
+def _skip_malformed_frames(dcp: Any) -> None:
+    """Make a pnio-dcp ``DCP`` ignore a response frame it cannot parse instead of raising.
+
+    pnio-dcp parses every DCP frame addressed to this host with ``DCP.__parse_raw_packet`` and
+    lets any exception out of it (``struct.error``, ``UnicodeDecodeError``, ``TypeError``, ...),
+    which ends the whole ``identify_all()`` call: one device on the network sending a truncated
+    or malformed Identify response would hide every other device. Wrapped here, such a frame is
+    logged and ignored, as pnio-dcp already does for frames that are not responses to this request.
+    pnio-dcp versions without that method are left as they are.
+    """
+    parse = getattr(dcp, "_DCP__parse_raw_packet", None)
+    if parse is None:
+        return
+
+    def parse_or_ignore(raw_packet: bytes, set_request: bool) -> Any:
+        try:
+            return parse(raw_packet, set_request)
+        except Exception as e:  # any error parsing an untrusted frame drops that frame only
+            logger.debug(f"Ignoring a malformed DCP frame ({type(e).__name__}: {e})")
+            return None
+
+    dcp._DCP__parse_raw_packet = parse_or_ignore
+
+
 def discover(ip: str, timeout: float = 5.0) -> list[Device]:
     """Discover PROFINET devices on the network using DCP Identify All.
 
@@ -36,7 +61,7 @@ def discover(ip: str, timeout: float = 5.0) -> list[Device]:
         timeout: How long to listen for responses in seconds (default 5.0).
 
     Returns:
-        List of discovered devices.
+        List of discovered devices. A response frame that cannot be parsed is ignored.
 
     Raises:
         ImportError: If pnio-dcp is not installed.
@@ -48,6 +73,7 @@ def discover(ip: str, timeout: float = 5.0) -> list[Device]:
         raise ImportError("pnio-dcp is required for network discovery. Install it with: pip install python-snap7[discovery]")
 
     dcp = DCP(ip)
+    _skip_malformed_frames(dcp)
     dcp.identify_all_timeout = int(timeout) if timeout >= 1 else 1
 
     raw_devices = dcp.identify_all(timeout=int(timeout) if timeout >= 1 else 1)
@@ -89,6 +115,7 @@ def identify(ip: str, mac: str) -> Device:
         raise ImportError("pnio-dcp is required for network discovery. Install it with: pip install python-snap7[discovery]")
 
     dcp = DCP(ip)
+    _skip_malformed_frames(dcp)
     try:
         raw = dcp.identify(mac)
     except DcpTimeoutError:
