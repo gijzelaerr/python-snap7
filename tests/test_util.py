@@ -388,6 +388,12 @@ class TestS7util(unittest.TestCase):
         byte_ = get_time(test_array, 43)
         self.assertEqual(byte_, "3:7:32:11.153")
 
+    def test_set_time_round_trips_24_days(self) -> None:
+        data = bytearray(4)
+        for value in ["24:8:35:40.634", "24:0:45:0.000", "24:0:0:40.000", "-24:14:46:1.357", "-24:20:31:23.647"]:
+            set_time(data, 0, value)
+            self.assertEqual(get_time(data, 0), value)
+
     def test_get_string(self) -> None:
         """
         Text extraction from string from bytearray
