@@ -438,7 +438,13 @@ class NodeS7Tag(Tag):
         raise ValueError(f"Invalid nodeS7 tag address: {address}")
 
     def __str__(self) -> str:
-        """Round-trip to nodeS7 syntax."""
+        """Round-trip to nodeS7 syntax.
+
+        A tag nodeS7 cannot name (built directly, not parsed: an array or a type without a nodeS7 typecode)
+        is written in PLC4X syntax instead, which :func:`parse_tag` reads back.
+        """
+        if _nodes7_name_error(self) is not None:
+            return _render_plc4x(self)
         return _render_nodes7(self)
 
 
@@ -813,16 +819,53 @@ def _render_plc4x(tag: Tag) -> str:
     return f"{prefix}{tag.byte_offset}:{dt_part}"
 
 
-def _render_nodes7(tag: Tag) -> str:
-    """Render a Tag in nodeS7 syntax.
+def _nodes7_name_error(tag: Tag) -> str | None:
+    """Why nodeS7 syntax cannot name ``tag``, or ``None`` if its nodeS7 text reads back as the same tag.
 
-    Arrays (count > 1, non-string) are not expressible in nodeS7; they
-    round-trip by emitting the base typecode without the count.
+    nodeS7 names one BOOL bit, one value of a type with a typecode (``_TYPE_TO_NODES7_CODE``), or one
+    STRING or WSTRING, in a DB or in the M, I and Q areas, by byte offset.
     """
     dt_upper = tag.datatype.upper()
     string_match = _STRING_RE.match(dt_upper)
+    if tag.area not in _AREA_PREFIX:
+        return f"area {tag.area!r}"
+    if tag.area != Area.DB and tag.db_number != 0:
+        return f"DB number {tag.db_number} outside a DB"
+    if tag.access_sequence:
+        return "symbolic access"
+    if tag.count != 1:
+        return f"array of {tag.count}"
+    if dt_upper == "BOOL":
+        return None
+    if tag.bit != 0:
+        return f"bit {tag.bit} of a {tag.datatype}"
+    if string_match:
+        if string_match.group(1) == "FSTRING":
+            return "FSTRING"
+        if str(int(string_match.group(2))) != string_match.group(2):
+            return f"string length written {string_match.group(2)!r}"
+        return None
+    if dt_upper not in _TYPE_TO_NODES7_CODE:
+        return f"type {tag.datatype} has no nodeS7 typecode"
+    return None
 
-    prefix = _AREA_PREFIX.get(tag.area, "?")
+
+def _render_nodes7(tag: Tag) -> str:
+    """Render a Tag in nodeS7 syntax.
+
+    The text reads back through :meth:`NodeS7Tag.parse` as the same tag (with its type name in upper case).
+
+    Raises:
+        ValueError: If nodeS7 cannot name the tag: an array, an FSTRING, a type without a nodeS7 typecode
+            (such as ``UINT`` or ``TIME``), or another tag :func:`_nodes7_name_error` describes.
+    """
+    error = _nodes7_name_error(tag)
+    if error is not None:
+        raise ValueError(f"nodeS7 syntax cannot name this tag ({error}); use PLC4X syntax: {_render_plc4x(tag)}")
+    dt_upper = tag.datatype.upper()
+    string_match = _STRING_RE.match(dt_upper)
+
+    prefix = _AREA_PREFIX[tag.area]
 
     if tag.area == Area.DB:
         if dt_upper == "BOOL":
@@ -831,8 +874,7 @@ def _render_nodes7(tag: Tag) -> str:
             code = "S" if string_match.group(1) == "STRING" else "WS"
             length = string_match.group(2)
             return f"DB{tag.db_number},{code}{tag.byte_offset}.{length}"
-        code = _TYPE_TO_NODES7_CODE.get(dt_upper, dt_upper)
-        return f"DB{tag.db_number},{code}{tag.byte_offset}"
+        return f"DB{tag.db_number},{_TYPE_TO_NODES7_CODE[dt_upper]}{tag.byte_offset}"
 
     if dt_upper == "BOOL":
         return f"{prefix}{tag.byte_offset}.{tag.bit}"
@@ -840,8 +882,7 @@ def _render_nodes7(tag: Tag) -> str:
         code = "S" if string_match.group(1) == "STRING" else "WS"
         length = string_match.group(2)
         return f"{prefix}{code}{tag.byte_offset}.{length}"
-    code = _TYPE_TO_NODES7_CODE.get(dt_upper, dt_upper)
-    return f"{prefix}{code}{tag.byte_offset}"
+    return f"{prefix}{_TYPE_TO_NODES7_CODE[dt_upper]}{tag.byte_offset}"
 
 
 # ---------------------------------------------------------------------------
