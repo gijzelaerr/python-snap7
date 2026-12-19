@@ -215,6 +215,22 @@ def test_client_encodes_analog_and_counter_item_addresses() -> None:
     assert counter_request[21:24] == b"\x00\x00\x03"  # item index, not bit address
 
 
+@pytest.mark.parametrize("area", [PPIArea.C, PPIArea.T])
+def test_client_writes_s7_200_counters_and_timers_as_byte_data(area: PPIArea) -> None:
+    """The exact request for two S7-200 counters or timers: item index, byte data, length in bits."""
+    transport = StubTransport()
+    client = PPIClient("test", transport=transport).connect()
+
+    client.write_area(area, 3, b"\x00\x07\x01\x2c")
+
+    request = transport.requests[1]
+    assert request[10:] == bytes(
+        [0x05, 0x01, 0x12, 0x0A, 0x10, area, 0x00, 0x02, 0x00, 0x00, area, 0x00, 0x00, 0x03]  # 2 items from index 3
+        + [0x00, 0x04, 0x00, 0x20]  # byte data, 32 bits
+        + [0x00, 0x07, 0x01, 0x2C]
+    )
+
+
 @pytest.mark.parametrize("start", [-1, 1 << 21, 1 << 31])
 def test_client_rejects_unencodable_start_address(start: int) -> None:
     client = PPIClient("test", transport=StubTransport()).connect()

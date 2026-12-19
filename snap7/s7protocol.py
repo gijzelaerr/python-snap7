@@ -369,6 +369,12 @@ class S7Protocol:
             S7WordLen.REAL: 0x07,
             S7WordLen.COUNTER: 0x09,
             S7WordLen.TIMER: 0x09,
+            # S7-200 counters and timers (word lengths 0x1E and 0x1F) go as byte data with a length in bits,
+            # not as an octet string like S7-300/400 counters and timers: libnodave 0.8.5.1, the only other
+            # implementation that writes them, does the same (nodave.c, daveAddVarToWriteRequest: da[1] = 4
+            # for every area but daveTimer and daveCounter). Not yet confirmed on an S7-200.
+            S7WordLen.COUNTER_200: 0x04,
+            S7WordLen.TIMER_200: 0x04,
         }
         transport_size = transport_size_map.get(word_len, 0x04)
 
