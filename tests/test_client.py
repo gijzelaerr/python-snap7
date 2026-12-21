@@ -18,7 +18,7 @@ from ctypes import (
     pointer,
     Array,
 )
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import cast as typing_cast
 
 from snap7.util import get_real, get_int, set_int
@@ -1022,15 +1022,48 @@ class TestClient(unittest.TestCase):
         block_info = self.client.get_pg_block_info(bytearray(valid_db_block))
         self.assertEqual(10, block_info.BlkType)
         self.assertEqual(99, block_info.BlkNumber)
-        self.assertEqual(2752512, block_info.SBBLength)
-        self.assertEqual(
-            bytes((datetime(2019, 6, 27, tzinfo=timezone.utc).astimezone().strftime("%Y/%m/%d")), encoding="utf-8"),
-            block_info.CodeDate,
-        )
-        self.assertEqual(
-            bytes((datetime(2019, 6, 27, tzinfo=timezone.utc).astimezone().strftime("%Y/%m/%d")), encoding="utf-8"),
-            block_info.IntfDate,
-        )
+        self.assertEqual(5, block_info.BlkLang)
+        self.assertEqual(1, block_info.BlkFlags)
+        self.assertEqual(2, block_info.MC7Size)
+        self.assertEqual(116, block_info.LoadSize)
+        # Snap7 returns 42 << 16 (2752512): it reads the 16-bit field as a 32-bit one.
+        self.assertEqual(42, block_info.SBBLength)
+        self.assertEqual(0, block_info.LocalData)
+        self.assertEqual(b"2019/06/27", block_info.CodeDate)
+        self.assertEqual(b"2019/06/27", block_info.IntfDate)
+        self.assertEqual(b"", block_info.Author)
+
+    def test_get_pg_block_info_of_an_uploaded_block(self) -> None:
+        block, size = self.client.full_upload(Block.DB, 1)
+        block_info = self.client.get_pg_block_info(block)
+        self.assertEqual(0x0A, block_info.BlkType)  # the sub block type of a DB
+        self.assertEqual(1, block_info.BlkNumber)
+        self.assertEqual(size, block_info.LoadSize)
+        self.assertEqual(size - 36 - 56, block_info.MC7Size)
+
+    def test_get_pg_block_info_reads_the_footer(self) -> None:
+        footer = bytes(20) + b"AUTHOR\x00\x00" + b"FAMILY12" + b"NAME" + bytes(4) + bytes(12)
+        header = bytearray(36)
+        header[8:12] = (36 + 4 + 56).to_bytes(4, "big")
+        header[34:36] = (4).to_bytes(2, "big")
+        block_info = self.client.get_pg_block_info(header + bytes(4) + footer)
+        self.assertEqual(b"AUTHOR", block_info.Author)
+        self.assertEqual(b"FAMILY12", block_info.Family)
+        self.assertEqual(b"NAME", block_info.Header)
+        self.assertEqual(b"1984/01/01", block_info.CodeDate)
+
+    def test_get_pg_block_info_refuses_malformed_blocks(self) -> None:
+        def block(size: int, load_size: int, mc7_size: int) -> bytearray:
+            data = bytearray(size)
+            if size >= 36:
+                data[8:12] = load_size.to_bytes(4, "big")
+                data[34:36] = mc7_size.to_bytes(2, "big")
+            return data
+
+        for data in (block(35, 35, 0), block(100, 99, 8), block(100, 100, 9), block(92, 92, 0)[:91]):
+            with self.assertRaises(S7ProtocolError):
+                self.client.get_pg_block_info(data)
+        self.client.get_pg_block_info(block(100, 100, 8))
 
     def test_iso_exchange_buffer(self) -> None:
         # Cli_IsoExchangeBuffer
