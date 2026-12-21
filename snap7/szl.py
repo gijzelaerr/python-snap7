@@ -281,3 +281,25 @@ def diagnostic_buffer_records(szl: S7SZL) -> bytes:
             f"SZL 0x00A0 announces {record_count} records but holds {(len(data) - 4) // DIAGNOSTIC_RECORD_SIZE}"
         )
     return data[4:end]
+
+
+def szl_list_ids(szl: S7SZL) -> bytes:
+    """Return the SZL IDs of an SZL 0x0000 (list of all SZL IDs) reply, two bytes each.
+
+    The payload is the 4-byte partial-list header (``LENTHDR`` 2, ``N_DR``) followed by
+    ``N_DR`` big-endian SZL IDs.
+
+    Raises:
+        S7ProtocolError: If the header is missing, the record length is not 2 bytes or
+            the reply holds fewer IDs than ``N_DR`` announces.
+    """
+    data = _szl_data(szl)
+    if len(data) < 4:
+        raise S7ProtocolError(f"SZL 0x0000 reply too short for its header: {len(data)} bytes")
+    record_length, record_count = struct.unpack(">HH", data[0:4])
+    if record_length != 2:
+        raise S7ProtocolError(f"SZL 0x0000 record length is {record_length}, expected 2")
+    end = 4 + record_count * 2
+    if len(data) < end:
+        raise S7ProtocolError(f"SZL 0x0000 announces {record_count} IDs but holds {(len(data) - 4) // 2}")
+    return data[4:end]

@@ -6,6 +6,13 @@ Unreleased
 
 ### Bug fixes
 
+* The server emulator now answers a native Snap7 client the way a CPU does. SZL 0x0000 has its partial-list header
+  (`LENTHDR` 2, `N_DR`) and lists the diagnostic buffer, SZL 0x00A0 answers one record, and an uploaded DB is a whole
+  block: the compact header, the DB bytes as MC7 code and a 56-byte footer, without which Snap7's `Cli_Download` and
+  `Cli_GetPgBlockInfo` refuse it. A download larger than its DB is accepted when its MC7 code fits, and a downloaded
+  block stores its MC7 code, so an uploaded block downloads back; other bytes are still stored as they are.
+  `Client.upload()` returns the MC7 code the block header declares (not the footer after it), and `read_szl_list()`
+  returns the SZL IDs without the partial-list header (#1057).
 * A passive `Partner` now accepts the active partner's connection. `start()` started the accept thread before it set
   `running`, so the thread found nothing to do and exited: a passive partner never connected. A start that fails now
   leaves `running` false (#1056).

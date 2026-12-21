@@ -17,7 +17,7 @@ from types import TracebackType
 from datetime import datetime
 
 from .connection import TPDUSize, build_routing_tsaps, parse_subnet_id, routing_address
-from .s7protocol import S7Protocol, S7UserDataGroup, S7UserDataSubfunction, get_return_code_description
+from .s7protocol import S7Protocol, S7UserDataGroup, S7UserDataSubfunction, get_return_code_description, mc7_code
 from .datatypes import S7DataTypes, S7WordLen
 from .error import S7Error, S7ConnectionError, S7ProtocolError, S7TimeoutError
 from .client_base import ClientMixin, _instrumented
@@ -25,6 +25,7 @@ from .tags import Tag, decode_tag, encode_tag
 from .client import Client
 from .szl import (
     diagnostic_buffer_records,
+    szl_list_ids,
     parse_cp_info_szl,
     parse_cpu_info_szl,
     parse_cpu_state_szl,
@@ -1270,7 +1271,9 @@ class AsyncClient(ClientMixin):
         for fragment_index in range(1000):
             request = self.protocol.build_upload_request(upload_id)
             response = await self._send_receive(request)
-            fragment, is_last = self.protocol.parse_upload_fragment(response, first_fragment=fragment_index == 0)
+            fragment, is_last = self.protocol.parse_upload_fragment(
+                response, first_fragment=fragment_index == 0, include_block_header=True
+            )
             block_data.extend(fragment)
             if is_last:
                 break
@@ -1281,8 +1284,9 @@ class AsyncClient(ClientMixin):
         response = await self._send_receive(request)
         self.protocol.check_end_upload_response(response)
 
-        logger.info(f"Uploaded {len(block_data)} bytes from block {block_num}")
-        return block_data
+        code = mc7_code(block_data)
+        logger.info(f"Uploaded {len(code)} bytes of MC7 code from block {block_num}")
+        return code
 
     @_instrumented("download")
     async def download(self, data: bytearray, block_num: int = -1) -> int:
@@ -1542,7 +1546,7 @@ class AsyncClient(ClientMixin):
             raise S7ConnectionError("Not connected to PLC")
 
         szl = await self.read_szl(0x0000, 0)
-        return bytes(szl.Data[: szl.Header.LengthDR])
+        return szl_list_ids(szl)
 
     # ---------------------------------------------------------------
     # Misc info
