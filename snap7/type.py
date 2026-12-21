@@ -392,7 +392,12 @@ class S7Protection(Structure):
 
 
 class ForceEntry(NamedTuple):
-    """A single entry in the I/O force table."""
+    """A single entry in the I/O force table.
+
+    .. deprecated::
+        No S7 CPU reports forced bits through an SZL, and
+        :meth:`snap7.client.Client.read_force_table` now always returns an empty list.
+    """
 
     area: int
     """Memory area (:attr:`Area.PE` for inputs, :attr:`Area.PA` for outputs)."""
@@ -402,3 +407,20 @@ class ForceEntry(NamedTuple):
     """Bit number (0-7) within the byte."""
     value: bool
     """Forced value (True/False)."""
+
+
+class ProcessImagePartition(NamedTuple):
+    """One record of SZL 0x0025: a process image partition assigned to an OB.
+
+    See Siemens, "SZL-ID W#16#xy25 - Assignment of process image partitions to OBs"
+    (S7-300/S7-400 system status list).
+    """
+
+    partition: int
+    """Process image partition number (0 is the OB 1 process image)."""
+    usage: int
+    """How the partition is assigned (``PPI_use``): bit 0 inputs and bit 1 outputs are updated by the
+    system for the OB, bit 2 inputs and bit 3 outputs by ``SYNC_PI``/``SYNC_PO`` in a clock-synchronous
+    interrupt OB (OB 61 to 64)."""
+    ob: int
+    """Number of the OB the partition is assigned to."""

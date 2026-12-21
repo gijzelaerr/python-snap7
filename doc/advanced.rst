@@ -67,14 +67,21 @@ Forcing inputs and outputs
 --------------------------
 
 ``force_bit()`` and ``cancel_force()`` support the ``Area.PE`` input and
-``Area.PA`` output areas. ``read_force_table()`` returns active force entries
-when the PLC supports SZL 0x0025::
+``Area.PA`` output areas. They write one bit of the process image; they do not
+use the CPU's force function::
 
    from s7.type import Area
 
    client.force_bit(Area.PA, byte_offset=0, bit=1, value=True)
-   active_forces = client.read_force_table()
    client.cancel_force(Area.PA, byte_offset=0, bit=1)
+
+No S7 CPU reports its forced bits through an SZL, so ``read_force_table()`` is
+deprecated and returns an empty list. SZL 0x0025, which it used to read, is the
+assignment of process image partitions to OBs; ``read_process_image_partitions()``
+reads it on S7-300 and S7-400 CPUs::
+
+   for record in client.read_process_image_partitions():
+       print(record.partition, record.ob, record.usage)
 
 .. warning::
 

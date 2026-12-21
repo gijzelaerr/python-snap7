@@ -1000,10 +1000,15 @@ class TestClient(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.client.force_bit(Area.PE, 0, -1, True)
 
-    def test_read_force_table(self) -> None:
-        """read_force_table should return a list (possibly empty)."""
-        result = self.client.read_force_table()
-        self.assertIsInstance(result, list)
+    def test_read_force_table_is_deprecated(self) -> None:
+        """read_force_table warns and returns no entries: SZL 0x0025 is not a force table."""
+        with self.assertWarns(DeprecationWarning):
+            self.assertEqual(self.client.read_force_table(), [])
+
+    def test_read_process_image_partitions_refused(self) -> None:
+        """The emulator, like an S7-1200/1500, refuses SZL 0x0025."""
+        with self.assertRaises(S7ProtocolError):
+            self.client.read_process_image_partitions()
 
     def test_get_pg_block_info(self) -> None:
         valid_db_block = (

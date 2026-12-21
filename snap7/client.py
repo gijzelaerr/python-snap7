@@ -11,6 +11,7 @@ import struct
 import sys
 import threading
 import time
+import warnings
 from collections.abc import Sequence
 from contextvars import ContextVar
 from enum import IntEnum
@@ -41,6 +42,7 @@ from .szl import (
     parse_cpu_info_szl,
     parse_cpu_state_szl,
     parse_order_code_szl,
+    parse_process_image_partitions_szl,
     parse_protection_szl,
 )
 from .type import (
@@ -48,6 +50,7 @@ from .type import (
     Block,
     BlocksList,
     ForceEntry,
+    ProcessImagePartition,
     S7CpuInfo,
     TS7BlockInfo,
     S7DataItem,
@@ -112,31 +115,6 @@ def _async_job(op_code: _AsyncOp) -> Callable[[Callable[_P, int]], Callable[_P, 
 # Old private names; ha-s7 releases up to 0.1.4 import these from here.
 _decode_tag = decode_tag
 _encode_tag = encode_tag
-
-
-def _parse_force_szl(raw: bytes) -> list[ForceEntry]:
-    """Parse SZL 0x0025 (force table) data into :class:`ForceEntry` items.
-
-    Each SZL 0x0025 entry is 8 bytes:
-      - bytes 0-1: area code (big-endian, 0x0081=PE, 0x0082=PA)
-      - bytes 2-3: byte offset (big-endian)
-      - byte 4:    bit number (0-7)
-      - byte 5:    force value (0x00=False, 0x01=True)
-      - bytes 6-7: reserved
-
-    Returns an empty list if *raw* is too short or contains no entries.
-    """
-    entry_size = 8
-    entries: list[ForceEntry] = []
-    offset = 0
-    while offset + entry_size <= len(raw):
-        area_code = struct.unpack(">H", raw[offset : offset + 2])[0]
-        byte_off = struct.unpack(">H", raw[offset + 2 : offset + 4])[0]
-        bit_num = raw[offset + 4]
-        val = raw[offset + 5] != 0
-        entries.append(ForceEntry(area=area_code, byte_offset=byte_off, bit=bit_num, value=val))
-        offset += entry_size
-    return entries
 
 
 class _OptimizationPlan:
@@ -2094,30 +2072,43 @@ class Client(ClientMixin):
         logger.info(f"Cancelled force on {area.name} byte {byte_offset} bit {bit}")
 
     def read_force_table(self) -> list[ForceEntry]:
-        """Read the PLC force table via SZL 0x0025.
+        """Return an empty list: no S7 CPU reports its forced bits through an SZL.
 
-        On a real PLC this returns bits that have been forced through the
-        CPU's built-in force mechanism (e.g. via TIA Portal). Bits set
-        through :meth:`force_bit` (process-image writes) do **not** appear
-        here because they bypass the CPU force table.
+        .. deprecated::
+            This method read SZL 0x0025, which is not a force table: Siemens defines it as the
+            assignment of process image partitions to OBs. Use
+            :meth:`read_process_image_partitions` for that list. The method no longer sends a
+            request and will be removed in a future release.
+        """
+        warnings.warn(
+            "read_force_table() is deprecated: SZL 0x0025 is not a force table; it always returns []. "
+            "Use read_process_image_partitions() to read SZL 0x0025.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return []
+
+    def read_process_image_partitions(self, ob: Optional[int] = None) -> list[ProcessImagePartition]:
+        """Read which process image partitions are assigned to which OBs (SZL 0x0025).
+
+        S7-300 and S7-400 CPUs answer this list; S7-1200 and S7-1500 CPUs refuse it.
+
+        Args:
+            ob: Read only the partitions assigned to this OB (SZL 0x0225). By default all
+                assigned partitions are read (SZL 0x0025).
 
         Returns:
-            List of :class:`~snap7.type.ForceEntry` instances describing
-            each forced bit.  Returns an empty list when no bits are
-            currently forced or when the PLC does not support SZL 0x0025.
+            One :class:`~snap7.type.ProcessImagePartition` per assigned partition.
+
+        Raises:
+            S7ConnectionError: If not connected.
+            S7ProtocolError: If the CPU refuses the list or its reply is malformed.
         """
-        if not self.get_connected():
-            raise S7ConnectionError("Not connected to PLC")
-
-        try:
-            szl = self.read_szl(0x0025, 0x0000)
-        except (S7ProtocolError, RuntimeError):
-            # PLC does not support force table SZL or returned an error
-            logger.debug("SZL 0x0025 not available; returning empty force table")
-            return []
-
-        raw = bytes(szl.Data[: szl.Header.LengthDR])
-        return _parse_force_szl(raw)
+        if ob is None:
+            return parse_process_image_partitions_szl(self.read_szl(0x0025, 0x0000))
+        if not 0 <= ob <= 0xFFFF:
+            raise ValueError(f"OB number {ob} is out of range")
+        return parse_process_image_partitions_szl(self.read_szl(0x0225, ob))
 
     def set_session_password(self, password: str) -> int:
         """Set the session password to unlock a password-protected PLC.

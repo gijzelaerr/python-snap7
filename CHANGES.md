@@ -6,6 +6,11 @@ Unreleased
 
 ### Bug fixes
 
+* `read_force_table()` is deprecated and returns an empty list without a request. SZL 0x0025, which it read, is not a
+  force table: Siemens defines it as the assignment of process image partitions to OBs, with 4-byte records, and no
+  S7 CPU reports forced bits through an SZL. It also parsed the partial-list header as the first entry. The new
+  `read_process_image_partitions(ob=None)` reads SZL 0x0025 (or 0x0225 for one OB) into `ProcessImagePartition`
+  records and raises when the CPU refuses the list, as S7-1200 and S7-1500 CPUs do (0xD401) (#1059).
 * The server emulator now answers a native Snap7 client the way a CPU does. SZL 0x0000 has its partial-list header
   (`LENTHDR` 2, `N_DR`) and lists the diagnostic buffer, SZL 0x00A0 answers one record, and an uploaded DB is a whole
   block: the compact header, the DB bytes as MC7 code and a 56-byte footer, without which Snap7's `Cli_Download` and
