@@ -6,6 +6,12 @@ Unreleased
 
 ### Bug fixes
 
+* `get_pg_block_info()` now reads a block the way Snap7's `Cli_GetPgBlockInfo` does. It read the MC7 size, load
+  size, checksum and version from the wrong offsets and returned fixed dates; it now returns the flags, MC7, load,
+  local data and SBB sizes from the block header, the code and interface dates it holds, and the author, family and
+  name from the footer, with checksum and version 0 as in Snap7. It raises `S7ProtocolError` when the header's load
+  size is not the block's size or no footer follows the MC7 code. Unlike Snap7, the local data and SBB sizes are not
+  shifted left by 16 bits (#1060).
 * `read_force_table()` is deprecated and returns an empty list without a request. SZL 0x0025, which it read, is not a
   force table: Siemens defines it as the assignment of process image partitions to OBs, with 4-byte records, and no
   S7 CPU reports forced bits through an SZL. It also parsed the partial-list header as the first entry. The new

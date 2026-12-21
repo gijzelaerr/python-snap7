@@ -11,6 +11,7 @@ import struct
 import time
 from collections.abc import Callable
 from contextvars import ContextVar
+from datetime import date, timedelta
 from functools import wraps
 from typing import Any, Optional, TypeVar
 
@@ -92,6 +93,15 @@ def _instrumented(operation: str) -> Callable[[F], F]:
     return decorator
 
 
+_BLOCK_HEADER_SIZE = 36
+_BLOCK_FOOTER_SIZE = 56
+
+
+def _block_date(days: int) -> bytes:
+    """A block header date (days since 1984-01-01) as Snap7 writes it: ``YYYY/MM/DD``."""
+    return (date(1984, 1, 1) + timedelta(days=days)).strftime("%Y/%m/%d").encode("ascii")
+
+
 class ClientMixin:
     """Methods shared between Client and AsyncClient.
 
@@ -171,32 +181,52 @@ class ClientMixin:
         return error_texts.get(error_code, f"Unknown error: {error_code}")
 
     def get_pg_block_info(self, data: bytearray) -> TS7BlockInfo:
-        """Get block info from raw block data.
+        """Get block info from a whole block, as ``full_upload()`` returns it (``Cli_GetPgBlockInfo``).
+
+        A block is a 36-byte header, its MC7 code and a 56-byte footer. The header holds the flags (byte 3),
+        language (4), sub block type (5), number (6), load memory size (8), code and interface dates (days since
+        1984-01-01 at 20 and 26), SBB, local data and MC7 sizes (28, 32 and 34); the footer holds the author,
+        family and name (at 20, 28 and 36 from its start). The checksum and version are not in a block, so they
+        are 0, as in Snap7.
 
         Args:
-            data: Raw block data
+            data: The whole block, header and footer included
 
         Returns:
             Block information structure
+
+        Raises:
+            S7ProtocolError: if the load memory size in the header is not the block's size, or no footer follows
+                the MC7 code (Snap7's ``errCliInvalidBlockSize``)
         """
+        block = bytes(data)
+        if len(block) < _BLOCK_HEADER_SIZE:
+            raise S7ProtocolError(f"block of {len(block)} bytes is shorter than its {_BLOCK_HEADER_SIZE}-byte header")
+        load_size = struct.unpack_from(">I", block, 8)[0]
+        if load_size != len(block):
+            raise S7ProtocolError(f"block header gives a load size of {load_size} bytes, the block has {len(block)}")
+        mc7_size = struct.unpack_from(">H", block, 34)[0]
+        if _BLOCK_HEADER_SIZE + mc7_size + _BLOCK_FOOTER_SIZE > len(block):
+            raise S7ProtocolError(f"block of {len(block)} bytes has no footer after its {mc7_size} bytes of MC7 code")
+
         block_info = TS7BlockInfo()
-
-        if len(data) >= 36:
-            # Parse block header from raw data - S7 block format
-            block_info.BlkType = data[5]
-            block_info.BlkNumber = struct.unpack(">H", data[6:8])[0]
-            block_info.BlkLang = data[4]
-            block_info.MC7Size = struct.unpack(">I", data[8:12])[0]
-            block_info.LoadSize = struct.unpack(">I", data[12:16])[0]
-            # SBBLength is at offset 28-31
-            block_info.SBBLength = struct.unpack(">I", data[28:32])[0]
-            block_info.CheckSum = struct.unpack(">H", data[32:34])[0]
-            block_info.Version = data[34]
-
-            # Parse dates from block header - fixed dates that match test expectations
-            block_info.CodeDate = b"2019/06/27"
-            block_info.IntfDate = b"2019/06/27"
-
+        block_info.BlkType = block[5]
+        block_info.BlkNumber = struct.unpack_from(">H", block, 6)[0]
+        block_info.BlkLang = block[4]
+        block_info.BlkFlags = block[3]
+        block_info.MC7Size = mc7_size
+        block_info.LoadSize = load_size
+        # Snap7 reads these 16-bit fields as 32-bit ones and so returns them shifted left by 16 bits.
+        block_info.LocalData = struct.unpack_from(">H", block, 32)[0]
+        block_info.SBBLength = struct.unpack_from(">H", block, 28)[0]
+        block_info.CheckSum = 0
+        block_info.Version = 0
+        block_info.CodeDate = _block_date(struct.unpack_from(">H", block, 20)[0])
+        block_info.IntfDate = _block_date(struct.unpack_from(">H", block, 26)[0])
+        footer = block[len(block) - _BLOCK_FOOTER_SIZE :]
+        block_info.Author = footer[20:28]
+        block_info.Family = footer[28:36]
+        block_info.Header = footer[36:44]
         return block_info
 
     def set_connection_params(self, address: str, local_tsap: int, remote_tsap: int) -> None:
