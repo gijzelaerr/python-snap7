@@ -195,6 +195,10 @@ class Partner:
         self.remote_tsap = remote_tsap
 
         try:
+            # Set before the passive accept thread starts: it accepts only while running.
+            self.running = True
+            self._stop_event.clear()
+
             if self.active:
                 # Active mode: initiate connection to remote partner
                 self._connect_to_remote()
@@ -202,10 +206,7 @@ class Partner:
                 # Passive mode: start listening for incoming connections
                 self._start_listening()
 
-            self.running = True
-
             # Start async processing thread
-            self._stop_event.clear()
             self._async_thread = threading.Thread(target=self._async_processor, daemon=True)
             self._async_thread.start()
 
@@ -213,6 +214,7 @@ class Partner:
             return 0
 
         except Exception as e:
+            self.running = False
             self.last_error = -1
             logger.error(f"Partner start failed: {e}")
             raise S7ConnectionError(f"Partner start failed: {e}")

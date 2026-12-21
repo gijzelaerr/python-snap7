@@ -429,6 +429,33 @@ class TestPartnerLifecycle:
         finally:
             p.stop()
 
+    def test_passive_start_accepts_an_active_partner(self) -> None:
+        # The accept thread used to start before `running` was set, see nothing to do and exit,
+        # so a passive partner never accepted a connection.
+        port = _free_port()
+        passive = Partner(active=False)
+        passive.port = port
+        active = Partner(active=True)
+        active.port = port
+        try:
+            passive.start_to("127.0.0.1", "", 0x0100, 0x0102)
+            active.start_to("127.0.0.1", "127.0.0.1", 0x0102, 0x0100)
+            deadline = time.monotonic() + 5
+            while not passive.connected and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert passive.connected
+            assert active.connected
+        finally:
+            active.stop()
+            passive.stop()
+
+    def test_failed_start_is_not_running(self) -> None:
+        p = Partner(active=True)
+        p.port = _free_port()
+        with pytest.raises(S7ConnectionError):
+            p.start_to("127.0.0.1", "127.0.0.1", 0x0100, 0x0102)
+        assert p.running is False
+
     def test_stop_idempotent(self) -> None:
         p = Partner()
         p.stop()
