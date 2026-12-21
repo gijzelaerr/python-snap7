@@ -1923,3 +1923,21 @@ def build_block_info_from_dict(info: Dict[str, Any]) -> TS7BlockInfo:
         block_info.Header = info["header"][:8]
 
     return block_info
+
+
+def mc7_code(block: bytes | bytearray) -> bytearray:
+    """Return the MC7 code of an uploaded block.
+
+    A block starts with the 36-byte compact block header, whose last two bytes give the MC7
+    code size, and has the MC7 code right after it; a footer (and, for code blocks, more
+    information) follows the code.
+
+    Raises:
+        S7ProtocolError: If the block is shorter than its header or than the MC7 size it declares.
+    """
+    if len(block) < 36:
+        raise S7ProtocolError(f"Uploaded block is shorter than its 36-byte header: {len(block)} bytes")
+    size = struct.unpack(">H", bytes(block[34:36]))[0]
+    if 36 + size > len(block):
+        raise S7ProtocolError(f"Uploaded block declares {size} bytes of MC7 code but holds {len(block) - 36}")
+    return bytearray(block[36 : 36 + size])

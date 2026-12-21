@@ -253,7 +253,8 @@ class TestServerRobustness(unittest.TestCase):
         upload = server._parse_request(server.protocol.build_upload_request(upload_id))
         response = server._handle_upload(upload, address)
         self.assertEqual(response[10:12], b"\x00\x00")
-        self.assertEqual(server._upload_contexts[address]["offset"], 4)
+        # the DB's 4 bytes and the 56-byte block footer
+        self.assertEqual(server._upload_contexts[address]["offset"], 60)
 
         wrong_end = server._parse_request(server.protocol.build_end_upload_request(wrong_id))
         response = server._handle_end_upload(wrong_end, address)
@@ -752,7 +753,8 @@ class TestServerBlockOperations(unittest.TestCase):
         expected = bytearray(range(10))
         self.client.db_write(1, 0, expected)
         data, size = self.client.full_upload(Block.DB, 1)
-        self.assertEqual(size, 136)
+        # compact header, the DB's 100 bytes as MC7 code, footer
+        self.assertEqual(size, 36 + 100 + 56)
         self.assertEqual(len(data), size)
         self.assertEqual(data[2], 0x01)
         self.assertEqual(data[4:8], bytes((0x05, 0x0A, 0x00, 0x01)))

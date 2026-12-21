@@ -23,6 +23,28 @@ from ..type import Parameter, SrvArea, SrvEvent
 
 logger = logging.getLogger(__name__)
 
+# A block as a PLC stores it: the compact block header (Snap7's TS7CompactBlockInfo, 36 bytes), the MC7 code
+# and a footer (Snap7's TS7BlockFooter, 56 bytes: s7_types.h in davenardella/snap7).
+COMPACT_HEADER_SIZE = 36
+BLOCK_FOOTER_SIZE = 56
+
+# The one entry of the emulated diagnostic buffer (SZL 0x00A0): no event information, and a fixed
+# DATE_AND_TIME stamp, 2024-01-01 00:00:00.000 on a Monday (weekday 2).
+DIAGNOSTIC_EVENT_INFO = bytes(10)
+DIAGNOSTIC_EVENT_TIME = bytes([0x24, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x02])
+
+
+def _is_block(data: bytes | bytearray, mc7_size: int) -> bool:
+    """Whether downloaded bytes are a DB block: a compact header (format 1, language DB) declaring
+    `mc7_size` bytes of MC7 code, which the bytes hold after the header (the test the client makes
+    to read the MC7 size from a block)."""
+    return (
+        len(data) >= COMPACT_HEADER_SIZE + mc7_size
+        and data[2] == 0x01
+        and data[4] == 0x05
+        and struct.unpack(">H", bytes(data[34:36]))[0] == mc7_size
+    )
+
 
 # Event codes from the Snap7 server API.
 EVC_SERVER_STARTED = 0x00000001
@@ -1990,11 +2012,15 @@ class Server:
         # SZL 0x0000: SZL list
         elif szl_id == 0x0000:
             # Return list of available SZL IDs
-            available_ids = [0x0000, 0x0011, 0x001C, 0x0131, 0x0232, 0x0424]
-            szl_bytes = b""
-            for id_val in available_ids:
-                szl_bytes += struct.pack(">H", id_val)
-            return szl_bytes
+            # LENTHDR 2, N_DR, then one SZL ID per record, as a real CPU answers it
+            available_ids = [0x0000, 0x0011, 0x001C, 0x00A0, 0x0131, 0x0232, 0x0424]
+            return struct.pack(">HH", 2, len(available_ids)) + b"".join(struct.pack(">H", i) for i in available_ids)
+
+        # SZL 0x00A0: diagnostic buffer. One 20-byte record: event 0x4302 (mode transition from STARTUP to RUN),
+        # ten bytes of event information and a DATE_AND_TIME stamp (2024-01-01 00:00:00.000, a Monday).
+        elif szl_id == 0x00A0:
+            record = struct.pack(">H", 0x4302) + DIAGNOSTIC_EVENT_INFO + DIAGNOSTIC_EVENT_TIME
+            return struct.pack(">HH", len(record), 1) + record
 
         return None
 
@@ -2467,7 +2493,7 @@ class Server:
             area_key = (S7Area.DB, block_num)
             if block_type != 0x41 or area_key not in self.memory_areas:
                 return self._build_error_response(request, 0xD209)
-            block_length = len(self.memory_areas[area_key]) + 36
+            block_length = COMPACT_HEADER_SIZE + len(self.memory_areas[area_key]) + BLOCK_FOOTER_SIZE
 
             # Store upload context for this client
             self._upload_contexts[client_address] = {
@@ -2531,6 +2557,9 @@ class Server:
                 if area_key in self.memory_areas:
                     with self.area_locks[area_key]:
                         block_data = bytes(self.memory_areas[area_key])
+            mc7_size = len(block_data)
+            # The DB values are the block's MC7 code; a real block ends with a footer after it.
+            block_data += bytes(BLOCK_FOOTER_SIZE)
 
             offset = ctx["offset"]
             first_fragment = offset == 0
@@ -2541,8 +2570,8 @@ class Server:
                 compact_header_data[4] = 0x05  # S7 language: DB
                 compact_header_data[5] = 0x0A  # S7 sub-block type: DB
                 struct.pack_into(">H", compact_header_data, 6, block_num)
-                struct.pack_into(">I", compact_header_data, 8, len(block_data) + 36)
-                struct.pack_into(">H", compact_header_data, 34, len(block_data))
+                struct.pack_into(">I", compact_header_data, 8, COMPACT_HEADER_SIZE + len(block_data))
+                struct.pack_into(">H", compact_header_data, 34, mc7_size)
                 compact_header = bytes(compact_header_data)
 
             chunk_capacity = 462 - len(compact_header)
@@ -2598,7 +2627,7 @@ class Server:
                 len(raw_params) != 8
                 or raw_params[0] != S7Function.END_UPLOAD
                 or raw_params[7] != ctx["upload_id"]
-                or ctx["offset"] < len(self.memory_areas[(S7Area.DB, ctx["block_num"])])
+                or ctx["offset"] < len(self.memory_areas[(S7Area.DB, ctx["block_num"])]) + BLOCK_FOOTER_SIZE
             ):
                 return self._build_error_response(request, 0x8104)
             self._upload_contexts.pop(client_address, None)
@@ -2670,9 +2699,14 @@ class Server:
 
             area_capacity = len(self.memory_areas[area_key])
 
-            if declared_size > area_capacity or mc7_size > declared_size:
+            # Bytes that fit the DB are stored as they are. A larger download must be a block (compact header,
+            # MC7 code, footer) whose MC7 code fits the DB; whether it is one is known once it has arrived.
+            fits = declared_size <= area_capacity
+            may_be_block = mc7_size <= area_capacity and declared_size >= mc7_size + COMPACT_HEADER_SIZE
+            if mc7_size > declared_size or not (fits or may_be_block):
                 logger.warning(
-                    f"Download rejected: declared size {declared_size} outside DB{block_num} capacity 0..{area_capacity}"
+                    f"Download rejected: block of {declared_size} bytes with {mc7_size} bytes of MC7 code "
+                    f"does not fit DB{block_num} ({area_capacity} bytes)"
                 )
                 return self._build_error_response(request, 0x8104)
 
@@ -2682,6 +2716,7 @@ class Server:
                 "block_num": block_num,
                 "data": bytearray(),
                 "max_size": declared_size,
+                "mc7_size": mc7_size,
                 "phase": "start_ack",
                 "sequence": request["sequence"],
             }
@@ -2739,8 +2774,14 @@ class Server:
             area_key = (S7Area.DB, context["block_num"])
             if area_key not in self.memory_areas or len(context["data"]) != context["max_size"]:
                 return reject()
+            data = context["data"]
+            mc7_size = context["mc7_size"]
+            if _is_block(data, mc7_size):
+                data = data[COMPACT_HEADER_SIZE : COMPACT_HEADER_SIZE + mc7_size]
+            elif len(data) > len(self.memory_areas[area_key]):
+                return reject()
             with self.area_locks[area_key]:
-                self.memory_areas[area_key][: context["max_size"]] = context["data"]
+                self.memory_areas[area_key][: len(data)] = data
             self._download_contexts.pop(client_address, None)
             return None
 
