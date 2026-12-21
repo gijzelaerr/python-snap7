@@ -2778,7 +2778,7 @@ class Server:
             mc7_size = context["mc7_size"]
             if _is_block(data, mc7_size):
                 data = data[COMPACT_HEADER_SIZE : COMPACT_HEADER_SIZE + mc7_size]
-            elif len(data) > len(self.memory_areas[area_key]):
+            if len(data) > len(self.memory_areas[area_key]):
                 return reject()
             with self.area_locks[area_key]:
                 self.memory_areas[area_key][: len(data)] = data
