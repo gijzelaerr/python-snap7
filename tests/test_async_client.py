@@ -14,7 +14,7 @@ import pytest
 import pytest_asyncio
 
 from snap7.async_client import AsyncClient, AsyncISOTCPConnection
-from snap7.error import S7ConnectionError, S7TimeoutError
+from snap7.error import S7ConnectionError, S7ProtocolError, S7TimeoutError
 from snap7.server import Server
 from snap7.type import Area, Parameter, SrvArea
 
@@ -543,10 +543,17 @@ async def test_force_bit_invalid_area(client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
-async def test_read_force_table(client: AsyncClient) -> None:
-    """read_force_table should return a list (possibly empty)."""
-    result = await client.read_force_table()
-    assert isinstance(result, list)
+async def test_read_force_table_is_deprecated(client: AsyncClient) -> None:
+    """read_force_table warns and returns no entries: SZL 0x0025 is not a force table."""
+    with pytest.warns(DeprecationWarning):
+        assert await client.read_force_table() == []
+
+
+@pytest.mark.asyncio
+async def test_read_process_image_partitions_refused(client: AsyncClient) -> None:
+    """The emulator, like an S7-1200/1500, refuses SZL 0x0025."""
+    with pytest.raises(S7ProtocolError):
+        await client.read_process_image_partitions()
 
 
 async def _stalled_connection(timeout: float) -> tuple[AsyncISOTCPConnection, socket.socket, socket.socket]:

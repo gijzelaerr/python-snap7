@@ -10,6 +10,7 @@ import asyncio
 import logging
 import struct
 import time
+import warnings
 from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from typing import List, Any, Optional, Tuple, Type, Union
@@ -30,15 +31,16 @@ from .szl import (
     parse_cpu_info_szl,
     parse_cpu_state_szl,
     parse_order_code_szl,
+    parse_process_image_partitions_szl,
     parse_protection_szl,
 )
-from .client import _parse_force_szl
 from .rate_limiter import RateLimitAlgorithm, RateLimitBehavior, RequestRateLimiter
 from .type import (
     Area,
     Block,
     BlocksList,
     ForceEntry,
+    ProcessImagePartition,
     S7CpuInfo,
     TS7BlockInfo,
     S7CpInfo,
@@ -1610,21 +1612,31 @@ class AsyncClient(ClientMixin):
         logger.info(f"Cancelled force on {area.name} byte {byte_offset} bit {bit}")
 
     async def read_force_table(self) -> list[ForceEntry]:
-        """Read the PLC force table via SZL 0x0025.
+        """Return an empty list: no S7 CPU reports its forced bits through an SZL.
 
         Async equivalent of :meth:`snap7.client.Client.read_force_table`.
+
+        .. deprecated::
+            Use :meth:`read_process_image_partitions` to read SZL 0x0025.
         """
-        if not self.get_connected():
-            raise S7ConnectionError("Not connected to PLC")
+        warnings.warn(
+            "read_force_table() is deprecated: SZL 0x0025 is not a force table; it always returns []. "
+            "Use read_process_image_partitions() to read SZL 0x0025.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return []
 
-        try:
-            szl = await self.read_szl(0x0025, 0x0000)
-        except (S7ProtocolError, RuntimeError):
-            logger.debug("SZL 0x0025 not available; returning empty force table")
-            return []
+    async def read_process_image_partitions(self, ob: Optional[int] = None) -> list[ProcessImagePartition]:
+        """Read which process image partitions are assigned to which OBs (SZL 0x0025).
 
-        raw = bytes(szl.Data[: szl.Header.LengthDR])
-        return _parse_force_szl(raw)
+        Async equivalent of :meth:`snap7.client.Client.read_process_image_partitions`.
+        """
+        if ob is None:
+            return parse_process_image_partitions_szl(await self.read_szl(0x0025, 0x0000))
+        if not 0 <= ob <= 0xFFFF:
+            raise ValueError(f"OB number {ob} is out of range")
+        return parse_process_image_partitions_szl(await self.read_szl(0x0225, ob))
 
     async def set_session_password(self, password: str) -> int:
         """Set the session password to unlock a password-protected PLC.

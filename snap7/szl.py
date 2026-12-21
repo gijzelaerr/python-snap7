@@ -15,7 +15,7 @@ from __future__ import annotations
 import struct
 
 from .error import S7ProtocolError
-from .type import S7CpInfo, S7CpuInfo, S7OrderCode, S7Protection, S7SZL
+from .type import ProcessImagePartition, S7CpInfo, S7CpuInfo, S7OrderCode, S7Protection, S7SZL
 
 
 def _szl_data(szl: S7SZL) -> bytes:
@@ -303,3 +303,35 @@ def szl_list_ids(szl: S7SZL) -> bytes:
     if len(data) < end:
         raise S7ProtocolError(f"SZL 0x0000 announces {record_count} IDs but holds {(len(data) - 4) // 2}")
     return data[4:end]
+
+
+PROCESS_IMAGE_PARTITION_RECORD_SIZE = 4
+
+
+def parse_process_image_partitions_szl(szl: S7SZL) -> list[ProcessImagePartition]:
+    """Decode an SZL 0x0025, 0x0125 or 0x0225 reply into its process image partition records.
+
+    The payload is the 4-byte partial-list header (``LENTHDR`` 4, ``N_DR``) followed by
+    ``N_DR`` records of 4 bytes: the partition number, its usage bits, the OB number and a
+    reserved byte, which is ignored (Siemens, "SZL-ID W#16#xy25 - Assignment of process image
+    partitions to OBs").
+
+    Raises:
+        S7ProtocolError: If the header is missing, the record length is not 4 bytes or
+            the reply holds fewer records than ``N_DR`` announces.
+    """
+    data = _szl_data(szl)
+    if len(data) < 4:
+        raise S7ProtocolError(f"SZL 0x0025 reply too short for its header: {len(data)} bytes")
+    record_length, record_count = struct.unpack(">HH", data[0:4])
+    if record_length != PROCESS_IMAGE_PARTITION_RECORD_SIZE:
+        raise S7ProtocolError(f"SZL 0x0025 record length is {record_length}, expected {PROCESS_IMAGE_PARTITION_RECORD_SIZE}")
+    end = 4 + record_count * PROCESS_IMAGE_PARTITION_RECORD_SIZE
+    if len(data) < end:
+        raise S7ProtocolError(
+            f"SZL 0x0025 announces {record_count} records but holds {(len(data) - 4) // PROCESS_IMAGE_PARTITION_RECORD_SIZE}"
+        )
+    return [
+        ProcessImagePartition(partition=data[i], usage=data[i + 1], ob=data[i + 2])
+        for i in range(4, end, PROCESS_IMAGE_PARTITION_RECORD_SIZE)
+    ]
