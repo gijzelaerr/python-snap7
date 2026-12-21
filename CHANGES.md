@@ -6,6 +6,9 @@ Unreleased
 
 ### Bug fixes
 
+* A passive `Partner` now accepts the active partner's connection. `start()` started the accept thread before it set
+  `running`, so the thread found nothing to do and exited: a passive partner never connected. A start that fails now
+  leaves `running` false (#1056).
 * nodeS7 text is now written only for tags nodeS7 can name, so it always reads back as the same tag. `str()` of a
   `NodeS7Tag` and the nodeS7 renderer wrote text that read back as another tag, or not at all: an array lost its
   count (`DB1:0:INT[5]` became `DB1,I0`), an FSTRING became a WSTRING (`DB1,WS0.8`), `STRING[020]` became
