@@ -727,7 +727,7 @@ class Row:
         if type_ == "REAL" and isinstance(value, (bool, str, float, int)):
             return set_real(bytearray_, byte_index, value)
 
-        if type_ == "LREAL" and isinstance(value, float):
+        if type_ == "LREAL" and isinstance(value, (float, int)):
             return set_lreal(bytearray_, byte_index, value)
 
         if type_ == "CHAR" and isinstance(value, str):
