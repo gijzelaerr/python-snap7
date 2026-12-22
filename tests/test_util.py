@@ -900,6 +900,18 @@ class TestNewSetters(unittest.TestCase):
         with self.assertRaises(ValueError):
             set_tod(data, 0, datetime.timedelta(days=1))
 
+    def test_set_ltod_ldt_below_range(self) -> None:
+        from snap7.util import set_ldt, set_ltod
+
+        data = bytearray(8)
+        with self.assertRaises(ValueError):
+            set_ltod(data, 0, datetime.timedelta(microseconds=-1))
+        with self.assertRaises(ValueError):
+            set_ldt(data, 0, datetime.datetime(1969, 12, 31, 23, 59, 59, 999999))
+        self.assertEqual(data, bytearray(8))
+        set_ldt(data, 0, datetime.datetime(1970, 1, 1))
+        self.assertEqual(data, bytearray(8))
+
     def test_set_dtl(self) -> None:
         from snap7.util import set_dtl
 
