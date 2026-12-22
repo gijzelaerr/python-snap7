@@ -875,6 +875,25 @@ class TestNewSetters(unittest.TestCase):
         self.assertEqual(result.minute, dt.minute)
         self.assertEqual(result.second, dt.second)
 
+    def test_dtl_last_second(self) -> None:
+        from snap7.util import set_dtl
+
+        from snap7.util.getters import get_dtl
+
+        data = bytearray(12)
+        # DTL#2554-12-31-23:59:59.999999999 is the largest DTL
+        dt = datetime.datetime(2554, 12, 31, 23, 59, 59, 999999)
+        set_dtl(data, 0, dt)
+        self.assertEqual(get_dtl(data, 0), dt)
+        struct.pack_into(">I", data, 8, 999_999_999)
+        self.assertEqual(get_dtl(data, 0), dt)
+        with self.assertRaises(ValueError):
+            set_dtl(data, 0, datetime.datetime(2555, 1, 1))
+        struct.pack_into(">H", data, 0, 2555)
+        struct.pack_into(">BB", data, 2, 1, 1)
+        with self.assertRaises(ValueError):
+            get_dtl(data, 0)
+
     def test_set_dt_roundtrip(self) -> None:
         from snap7.util import set_dt
 
