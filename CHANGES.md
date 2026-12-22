@@ -6,6 +6,9 @@ Unreleased
 
 ### Bug fixes
 
+* `DB` rows can be looked up with an integer again: `db[0]`, as the documentation shows, and `7 in db` for an integer
+  `id_field`. Rows are stored under string keys, so an integer key found nothing and `db[0]` returned `None`. A repeated
+  integer id is now logged as not unique, as a repeated string id already was (#1064).
 * `get_pg_block_info()` now reads a block the way Snap7's `Cli_GetPgBlockInfo` does. It read the MC7 size, load
   size, checksum and version from the wrong offsets and returned fixed dates; it now returns the flags, MC7, load,
   local data and SBB sizes from the block header, the code and interface dates it holds, and the author, family and
