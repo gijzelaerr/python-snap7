@@ -2,16 +2,45 @@ name: Dependabot auto-merge
 on: pull_request
 
 permissions:
+  checks: read
   contents: write
   pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   dependabot:
     runs-on: ubuntu-latest
     if: github.actor == 'dependabot[bot]'
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_URL: ${{ github.event.pull_request.html_url }}
     steps:
-      - name: Enable auto-merge for Dependabot PRs
-        run: gh pr merge --auto --squash "$PR_URL"
-        env:
-          PR_URL: ${{github.event.pull_request.html_url}}
-          GH_TOKEN: ${{secrets.GITHUB_TOKEN}}
+      # `gh pr merge --auto` waits only for the checks that branch protection requires, and those leave out the
+      # documentation build and most of the test matrix. Wait here for every other check on this commit.
+      - name: Wait for all other checks to pass
+        run: |
+          settled=0
+          while [ "$settled" -lt 2 ]; do
+            sleep 60
+            checks=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" \
+              --jq ".check_runs[] | select(.html_url | contains(\"/runs/$GITHUB_RUN_ID/\") | not) | [.status, .conclusion // \"none\", .name] | @tsv")
+            failed=$(awk -F '\t' '$1 == "completed" && $2 !~ /^(success|skipped|neutral)$/' <<< "$checks")
+            if [ -n "$failed" ]; then
+              echo "::error::Not merging, these checks did not pass:"
+              echo "$failed"
+              exit 1
+            fi
+            # Two quiet polls in a row, so that a workflow that registers its checks late is not missed.
+            if [ -n "$checks" ] && ! grep -qv '^completed' <<< "$checks"; then
+              settled=$((settled + 1))
+            else
+              settled=0
+            fi
+          done
+      - name: Merge the Dependabot PR
+        run: gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
