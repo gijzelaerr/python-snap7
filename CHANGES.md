@@ -29,6 +29,9 @@ Unreleased
   nanosecond count (#1073).
 * `write_tag()` and `encode_tag()` raise `ValueError` when an array tag gets the wrong number of values, as they already
   did for `BOOL` arrays. `write_tag("DB1:0:INT[5]", [1, 2])` wrote 0 to the other three elements in the PLC (#1076).
+* `get_byte()`, `get_word()`, `get_int()` and `get_uint()` read a read-only buffer, such as `memoryview(bytes)`.
+  They masked each byte by writing it back into a slice of the buffer, which raised `TypeError: cannot modify
+  read-only memory` for a read-only `memoryview`; they now mask without writing.
 
 3.9.0
 -----
