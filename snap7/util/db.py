@@ -331,20 +331,21 @@ class DB:
 
             # store row object
             key = row[id_field] if id_field else i
-            if key and key in self.index:
+            if key and str(key) in self.index:
                 msg = f"{key} not unique!"
                 logger.error(msg)
             self.index[str(key)] = row
 
-    def __getitem__(self, key: str, default: Optional[None] = None) -> Union[None, "Row"]:
+    def __getitem__(self, key: ValueType, default: Optional[None] = None) -> Union[None, "Row"]:
         """Access a row of the table through its index.
 
         Rows (values) are of type :class:`DB_Row`.
 
         Notes:
-            This method has the same semantics as :class:`dict` access.
+            This method has the same semantics as :class:`dict` access, except that keys are
+            compared as strings: ``db[0]`` and ``db["0"]`` are the same row.
         """
-        return self.index.get(key, default)
+        return self.index.get(str(key), default)
 
     def __iter__(self) -> Iterator[Tuple[str, Any]]:
         """Iterate over the items contained in the table, in the physical order they are contained
@@ -365,9 +366,9 @@ class DB:
         """
         return len(self.index)
 
-    def __contains__(self, key: str) -> bool:
+    def __contains__(self, key: ValueType) -> bool:
         """Return whether the given key is the index of a row in the DB."""
-        return key in self.index
+        return str(key) in self.index
 
     def keys(self) -> Iterator[str]:
         """Return a *view object* of the keys that are used as indices for the rows in the

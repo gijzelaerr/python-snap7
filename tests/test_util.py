@@ -1264,9 +1264,18 @@ class TestDBDictInterface:
         row = self.db["999"]
         assert row is None
 
+    def test_getitem_int(self) -> None:
+        assert self.db[2] is self.db["2"]
+        assert self.db[2] is not None
+        assert self.db[999] is None
+
     def test_contains(self) -> None:
         assert "0" in self.db
         assert "999" not in self.db
+
+    def test_contains_int(self) -> None:
+        assert 0 in self.db
+        assert 999 not in self.db
 
     def test_keys(self) -> None:
         keys = list(self.db.keys())
@@ -1299,6 +1308,18 @@ class TestDBWithIdField:
         db = DB(1, test_array, _db_test_spec, row_size=len(_db_bytearray), size=2, id_field="ID", layout_offset=4, db_offset=0)
         assert "10" in db
         assert "20" in db
+        assert db[10] is db["10"]
+        assert db[20] is db["20"]
+        assert 20 in db
+        assert 30 not in db
+
+    def test_duplicate_int_id_is_logged(self, caplog: pytest.LogCaptureFixture) -> None:
+        test_array = bytearray(_db_bytearray * 2)
+        struct.pack_into(">h", test_array, 0, 10)
+        struct.pack_into(">h", test_array, len(_db_bytearray), 10)
+        with caplog.at_level(logging.ERROR, logger="snap7.util.db"):
+            DB(1, test_array, _db_test_spec, row_size=len(_db_bytearray), size=2, id_field="ID", layout_offset=4, db_offset=0)
+        assert "10 not unique!" in caplog.text
 
 
 class TestDBSetData:
