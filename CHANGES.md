@@ -8,7 +8,7 @@ Unreleased
 
 * `set_dtl()` and `get_dtl()` accept the last second of the DTL range. They compared against
   2554-12-31 23:59:59 and so refused `DTL#2554-12-31-23:59:59.5`, although DTL runs to
-  `DTL#2554-12-31-23:59:59.999999999`.
+  `DTL#2554-12-31-23:59:59.999999999` (#1065).
 * `get_pg_block_info()` now reads a block the way Snap7's `Cli_GetPgBlockInfo` does. It read the MC7 size, load
   size, checksum and version from the wrong offsets and returned fixed dates; it now returns the flags, MC7, load,
   local data and SBB sizes from the block header, the code and interface dates it holds, and the author, family and
