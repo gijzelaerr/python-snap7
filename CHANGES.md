@@ -6,6 +6,9 @@ Unreleased
 
 ### Bug fixes
 
+* A `DB` or `Row` layout can have a `#` comment after the type again, as `example/db_layouts.py` has. Since 2.1.0
+  `43.1  Occupied  BOOL  # used by route` was read as a member `Occupied  BOOL  # used by` of type `route`, so
+  `row["Occupied"]` raised `KeyError`. A `#` in a variable name (`Main Pump #1`) is still part of the name.
 * `set_dtl()` and `get_dtl()` accept the last second of the DTL range. They compared against
   2554-12-31 23:59:59 and so refused `DTL#2554-12-31-23:59:59.5`, although DTL runs to
   `DTL#2554-12-31-23:59:59.999999999` (#1065).
