@@ -772,7 +772,7 @@ def get_dtl(bytearray_: Buffer, byte_index: int) -> datetime:
         second=int(bytearray_[byte_index + 7]),
         microsecond=microsecond,
     )
-    if time_to_datetime > datetime(2554, 12, 31, 23, 59, 59):
+    if time_to_datetime >= datetime(2555, 1, 1):
         raise ValueError("date_val is higher than specification allows.")
     return time_to_datetime
 

@@ -6,6 +6,9 @@ Unreleased
 
 ### Bug fixes
 
+* `set_dtl()` and `get_dtl()` accept the last second of the DTL range. They compared against
+  2554-12-31 23:59:59 and so refused `DTL#2554-12-31-23:59:59.5`, although DTL runs to
+  `DTL#2554-12-31-23:59:59.999999999` (#1065).
 * `DB` rows can be looked up with an integer again: `db[0]`, as the documentation shows, and `7 in db` for an integer
   `id_field`. Rows are stored under string keys, so an integer key found nothing and `db[0]` returned `None`. A repeated
   integer id is now logged as not unique, as a repeated string id already was (#1064).

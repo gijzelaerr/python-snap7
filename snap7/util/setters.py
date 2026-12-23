@@ -737,7 +737,7 @@ def set_dtl(bytearray_: Buffer, byte_index: int, dt_: datetime) -> Buffer:
         >>> set_dtl(data, 0, datetime(2024, 3, 27, 14, 30, 0))
     """
     _check_space(bytearray_, byte_index, 12)
-    if dt_ > datetime(2554, 12, 31, 23, 59, 59):
+    if dt_ >= datetime(2555, 1, 1):
         raise ValueError("date_val is higher than specification allows.")
 
     # Year as 2-byte big-endian
