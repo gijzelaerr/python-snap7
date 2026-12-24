@@ -98,6 +98,7 @@ Applications, research and test material:
 - `ha-s7 <https://github.com/gijzelaerr/ha-s7>`_: Home Assistant integration built on python-snap7 and s7commplus-python.
 - `s7-ground-truth <https://github.com/gijzelaerr/s7-ground-truth>`_: TIA Portal test project with expected values, for checking S7 client libraries against real PLCs.
 - `s7commplus-research <https://github.com/gijzelaerr/s7commplus-research>`_: Research behind the V1 SessionKey implementation of s7commplus-python.
+- `ProtoForge <https://github.com/suoten/ProtoForge>`_: Zero-hardware industrial protocol simulator with an S7 server (rack/slot routing, DB/M/I/Q addressing, TSAP) among 39 protocols - test S7 clients and SCADA against simulated PLCs without TIA Portal hardware.
 
 License
 =======
