@@ -155,7 +155,8 @@ from snap7.util import (
 
 logger = getLogger(__name__)
 
-#: The types :class:`Row` handles. A ``#`` after one of them starts a comment, any other ``#`` is part of a name.
+#: The types :class:`Row` handles. A ``#`` after one of them in upper case starts a comment. Any other ``#`` is part of a
+#: name, so ``Valve Time #1`` stays one name.
 _TYPES = r"""
     BOOL|BYTE|WORD|DWORD|LWORD|SINT|USINT|INT|UINT|DINT|UDINT|LINT|ULINT|REAL|LREAL|CHAR|WCHAR|
     S5TIME|TIME|LTIME|DATE|TIME_OF_DAY|TOD|LTOD|DATE_AND_TIME|DT|LDT|DTL|[FW]?STRING\[\d+\]
@@ -167,7 +168,7 @@ def parse_specification(db_specification: str) -> Dict[str, Any]:
         dataview of a db in which the byte layout
         is specified
 
-    Lines that start with ``#`` are ignored, and so is a ``#`` comment after the type.
+    Lines that start with ``#`` are ignored, and so is a ``#`` comment after a type in upper case.
 
     Args:
         db_specification: string formatted table with the indexes, aliases and types.
@@ -184,7 +185,7 @@ def parse_specification(db_specification: str) -> Dict[str, Any]:
             |\S+$                    # or at end of line
         )
     """
-    regex = re.compile(pattern, re.VERBOSE | re.IGNORECASE)
+    regex = re.compile(pattern, re.VERBOSE)
 
     for line in db_specification.split("\n"):
         if line and not line.lstrip().startswith("#"):

@@ -620,7 +620,7 @@ class TestS7util(unittest.TestCase):
 
     def test_parse_specification_comment_after_every_type(self) -> None:
         types = """BOOL BYTE WORD DWORD LWORD SINT USINT INT UINT DINT UDINT LINT ULINT REAL LREAL CHAR WCHAR S5TIME
-        TIME LTIME DATE TIME_OF_DAY TOD LTOD DATE_AND_TIME DT LDT DTL STRING[8] FSTRING[8] WSTRING[8] Int String[8]"""
+        TIME LTIME DATE TIME_OF_DAY TOD LTOD DATE_AND_TIME DT LDT DTL STRING[8] FSTRING[8] WSTRING[8]"""
         for type_ in types.split():
             with self.subTest(type_=type_):
                 self.assertEqual(parse_specification(f"4.0 name {type_} # a comment"), {"name": ("4.0", type_)})
@@ -630,10 +630,17 @@ class TestS7util(unittest.TestCase):
         0       Pump #1           INT
         2       Main Pump #2      INT  # the second pump
         4       Tank#3            REAL
+        8       Valve Time #1     INT
+        10      Start Date #2     DATE  # a comment
 """
-        self.assertEqual(
-            parse_specification(spec), {"Pump #1": ("0", "INT"), "Main Pump #2": ("2", "INT"), "Tank#3": ("4", "REAL")}
-        )
+        expected = {
+            "Pump #1": ("0", "INT"),
+            "Main Pump #2": ("2", "INT"),
+            "Tank#3": ("4", "REAL"),
+            "Valve Time #1": ("8", "INT"),
+            "Start Date #2": ("10", "DATE"),
+        }
+        self.assertEqual(parse_specification(spec), expected)
 
     def test_db_export(self) -> None:
         test_array = bytearray(_bytearray * 10)
