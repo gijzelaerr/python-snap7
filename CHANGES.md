@@ -1,6 +1,14 @@
 CHANGES
 ========
 
+Unreleased
+----------
+
+### Bug fixes
+
+* `Row` writes an `int` to an `LREAL` field, as it already does for `REAL`. `row["x"] = 5` on an `LREAL` member
+  raised a bare `ValueError`; only a `float` was accepted (#1068).
+
 3.9.0
 -----
 
