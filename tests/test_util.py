@@ -1649,6 +1649,10 @@ class TestRowSetValueTypes:
         self.row.set_value(57, "LREAL", 2.718281828)
         assert abs(self.row.get_value(57, "LREAL") - 2.718281828) < 0.0001  # type: ignore[operator]
 
+    def test_set_lreal_int(self) -> None:
+        self.row.set_value(57, "LREAL", 5)
+        assert self.row.get_value(57, "LREAL") == 5.0
+
     def test_set_char(self) -> None:
         self.row.set_value(65, "CHAR", "Z")
         assert self.row.get_value(65, "CHAR") == "Z"
