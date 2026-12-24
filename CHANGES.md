@@ -12,6 +12,12 @@ Unreleased
   in `Main Pump #1` or `Valve Time #1`, is still part of the name (#1067).
 * `Row` writes an `int` to an `LREAL` field, as it already does for `REAL`. `row["x"] = 5` on an `LREAL` member
   raised a bare `ValueError`; only a `float` was accepted (#1068).
+* After `connect_routed()`, an automatic reconnect goes to the routed PLC again. It connected to the gateway PLC
+  itself, so later reads and writes reached the wrong PLC (#1072).
+* A reply that the PLC splits over several COTP data TPDUs is read whole. `Client`, `AsyncClient` and `Partner` took the
+  first part for the whole reply and the next part for the answer to a later request (#1072).
+* `list_blocks_of_type()` and `read_szl()` no longer cut a long answer short. They stopped after 100 follow-up replies;
+  they now read up to 1000 and raise `S7ProtocolError` beyond that, or when an SZL does not fit in `S7SZL` (#1072).
 
 3.9.0
 -----
