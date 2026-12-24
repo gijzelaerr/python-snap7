@@ -1270,7 +1270,7 @@ class TestStalePacketDetection:
         good_response = make_response(1)
         mock_conn.receive_data.side_effect = [stale_response, good_response]
 
-        result = client._send_receive(b"\x00", max_stale_retries=3)
+        result = client._send_receive(struct.pack(">BBHH", 0x32, 0x01, 0, 1), max_stale_retries=3)
         assert result["sequence"] == 1
         assert mock_conn.receive_data.call_count == 2
 
@@ -1296,7 +1296,7 @@ class TestStalePacketDetection:
         mock_conn.receive_data.return_value = stale
 
         with pytest.raises(S7ProtocolError, match="Max stale packet retries"):
-            client._send_receive(b"\x00", max_stale_retries=2)
+            client._send_receive(struct.pack(">BBHH", 0x32, 0x01, 0, 5), max_stale_retries=2)
 
         assert mock_conn.receive_data.call_count == 3
 

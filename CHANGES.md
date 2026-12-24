@@ -20,6 +20,10 @@ Unreleased
   first part for the whole reply and the next part for the answer to a later request (#1072).
 * `list_blocks_of_type()` and `read_szl()` no longer cut a long answer short. They stopped after 100 follow-up replies;
   they now read up to 1000 and raise `S7ProtocolError` beyond that, or when an SZL does not fit in `S7SZL` (#1072).
+* With a heartbeat, a request that met a heartbeat probe no longer takes its own reply for a stale one and times out
+  (#1075).
+* An error reply in an optimized parallel read no longer leaves the other replies for later requests, and a timeout there
+  ends the connection, as any other timeout does (#1075).
 * `set_ltod()` and `set_ldt()` raise `ValueError` for a value below their range, a negative LTOD or an LDT before
   1970-01-01, as `set_tod()` does for a negative TIME_OF_DAY. They raised `struct.error` from packing the negative
   nanosecond count (#1073).
