@@ -6,6 +6,10 @@ Unreleased
 
 ### Bug fixes
 
+* A `DB` or `Row` layout can have a `#` comment after the type again, as `example/db_layouts.py` has. Since 2.1.0
+  `43.1  Occupied  BOOL  # used by route` was read as a member `Occupied  BOOL  # used by` of type `route`, so
+  `row["Occupied"]` raised `KeyError`. The type before the comment must be in upper case; any other `#`, as
+  in `Main Pump #1` or `Valve Time #1`, is still part of the name (#1067).
 * `Row` writes an `int` to an `LREAL` field, as it already does for `REAL`. `row["x"] = 5` on an `LREAL` member
   raised a bare `ValueError`; only a `float` was accepted (#1068).
 
