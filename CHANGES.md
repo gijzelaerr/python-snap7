@@ -1,8 +1,18 @@
 CHANGES
 ========
 
-Unreleased
-----------
+3.9.0
+-----
+
+### Upgrading
+
+* `connect_routed()` needs the new keyword argument `dest_address`, and `COTP_PARAM_SUBNET_ID` and
+  `COTP_PARAM_ROUTING_TSAP` are removed (#1042).
+* `read_force_table()` is deprecated and returns an empty list; `read_process_image_partitions()` reads the SZL it used
+  to read (#1059).
+* `BOOL[n]` tags are read and written bit by bit, so `Tag.size` of such a tag is now the number of bytes the bits touch
+  (#1043).
+* Malformed tag and LOGO! VM addresses that used to be read as another address now raise `ValueError` (#1036, #1038).
 
 ### Bug fixes
 
@@ -36,6 +46,8 @@ Unreleased
 * A passive `Partner` now accepts the active partner's connection. `start()` started the accept thread before it set
   `running`, so the thread found nothing to do and exited: a passive partner never connected. A start that fails now
   leaves `running` false (#1056).
+* `set_time()` now accepts every value in the TIME range, `-24:20:31:23.648` to `24:20:31:23.647`. It refused many
+  values of day 24 and -24, such as `24:8:35:40.634` and `24:0:0:40.000` (#1051).
 * nodeS7 text is now written only for tags nodeS7 can name, so it always reads back as the same tag. `str()` of a
   `NodeS7Tag` and the nodeS7 renderer wrote text that read back as another tag, or not at all: an array lost its
   count (`DB1:0:INT[5]` became `DB1,I0`), an FSTRING became a WSTRING (`DB1,WS0.8`), `STRING[020]` became
