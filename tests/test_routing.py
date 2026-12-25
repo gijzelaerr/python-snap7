@@ -17,6 +17,8 @@ from snap7.connection import ISOTCPConnection, build_routing_tsaps, parse_subnet
 from snap7.server import Server
 from snap7.type import SrvArea
 
+from .conftest import get_free_tcp_port
+
 ROUTING_TEST_PORT = 11102
 
 
@@ -143,6 +145,40 @@ class TestClientConnectRouted:
             assert len(client.db_read(1, 0, 10)) == 10
             client.disconnect()
         finally:
+            server.stop()
+
+    def test_reconnect_keeps_the_route(self) -> None:
+        """An automatic reconnect asks the gateway for the same target again, not for the gateway itself."""
+        port = get_free_tcp_port()
+        server = start_server(port)
+        client = Client(auto_reconnect=True, max_retries=3, retry_delay=0.1)
+        try:
+            client.connect_routed("127.0.0.1", 0, 2, "0152-0013", 0, 3, port=port, dest_address=2)
+            first = client.connection
+            assert first is not None and first.socket is not None
+            request = first._build_cotp_cr()
+            first.socket.close()
+            assert len(client.db_read(1, 0, 10)) == 10
+            assert client.connection is not None and client.connection is not first
+            assert client.connection._build_cotp_cr() == request
+        finally:
+            client.disconnect()
+            server.stop()
+
+    def test_plain_connect_forgets_the_route(self) -> None:
+        port = get_free_tcp_port()
+        server = start_server(port)
+        client = Client(auto_reconnect=True, max_retries=3, retry_delay=0.1)
+        try:
+            client.connect_routed("127.0.0.1", 0, 2, "0152-0013", 0, 3, port=port, dest_address=2)
+            client.disconnect()
+            client.connect("127.0.0.1", 0, 2, port)
+            assert client.connection is not None and client.connection.socket is not None
+            client.connection.socket.close()
+            assert len(client.db_read(1, 0, 10)) == 10
+            assert client.connection._routing is False
+        finally:
+            client.disconnect()
             server.stop()
 
     def test_dest_address_is_required(self) -> None:

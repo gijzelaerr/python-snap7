@@ -26,7 +26,14 @@ from ctypes import (
 )
 
 from .connection import ISOTCPConnection
-from .s7protocol import S7Protocol, S7UserDataGroup, S7UserDataSubfunction, get_return_code_description, mc7_code
+from .s7protocol import (
+    MAX_USERDATA_FRAGMENTS,
+    S7Protocol,
+    S7UserDataGroup,
+    S7UserDataSubfunction,
+    get_return_code_description,
+    mc7_code,
+)
 from .datatypes import S7DataTypes, S7WordLen
 from .error import S7Error, S7ConnectionError, S7PacketLostError, S7ProtocolError, S7StalePacketError, S7TimeoutError
 from .client_base import ClientMixin, _instrumented
@@ -195,6 +202,9 @@ class Client(ClientMixin):
         self.local_tsap = 0x0100  # Default local TSAP
         self.remote_tsap = 0x0102  # Default remote TSAP
         self.connection_type = 1  # PG
+
+        # Target of connect_routed(), as ISOTCPConnection.set_routing() takes it; None when not routed
+        self._route: Optional[tuple[Union[int, str], int, int, Union[int, str, bytes], int]] = None
 
         # Session password
         self.session_password: Optional[str] = None
@@ -424,6 +434,8 @@ class Client(ClientMixin):
                     self.connection = ISOTCPConnection(
                         host=self.host, port=self.port, local_tsap=self.local_tsap, remote_tsap=self.remote_tsap
                     )
+                    if self._route is not None:
+                        self.connection.set_routing(*self._route)
                     self.connection.connect()
                     self.connection.set_receive_timeout(self._receive_timeout())
 
@@ -546,6 +558,7 @@ class Client(ClientMixin):
         self.port = tcp_port
         self.rack = rack
         self.slot = slot
+        self._route = None
         self._params[Parameter.RemotePort] = tcp_port
 
         try:
@@ -640,7 +653,8 @@ class Client(ClientMixin):
                 local_tsap=self.local_tsap,
                 remote_tsap=self.remote_tsap,
             )
-            self.connection.set_routing(subnet, dest_rack, dest_slot, dest_address, self.connection_type)
+            self._route = (subnet, dest_rack, dest_slot, dest_address, self.connection_type)
+            self.connection.set_routing(*self._route)
             self.connection.connect(timeout=timeout)
 
             # Setup communication and negotiate PDU length
@@ -1540,20 +1554,17 @@ class Client(ClientMixin):
         subfunction = params.get("subfunction", 0x02) if isinstance(params, dict) else 0x02
 
         # Accumulate follow-up fragments
-        for _ in range(100):  # Safety limit
-            if last_data_unit == 0x00:
-                break
+        fragments = 1
+        while last_data_unit != 0x00:
+            if fragments == MAX_USERDATA_FRAGMENTS:
+                raise S7ProtocolError(f"USERDATA answer exceeded the fragment limit ({MAX_USERDATA_FRAGMENTS})")
+            fragments += 1
 
             followup = self.protocol.build_userdata_followup_request(group, subfunction, sequence_number)
             response = self._send_receive(followup)
             self.protocol.check_userdata_response(response, S7UserDataGroup.BLOCK_INFO, S7UserDataSubfunction.LIST_BLOCKS_OF_TYPE)
 
-            # Check for errors
             data_info = response.get("data", {})
-            return_code = data_info.get("return_code", 0xFF) if isinstance(data_info, dict) else 0xFF
-            if return_code != 0xFF:
-                break
-
             accumulated_data.extend(data_info.get("data", b"") if isinstance(data_info, dict) else b"")
 
             # Update multi-packet state
@@ -2209,19 +2220,15 @@ class Client(ClientMixin):
         subfunction = params.get("subfunction", 0x01) if isinstance(params, dict) else 0x01
 
         # Accumulate follow-up fragments
-        for _ in range(100):  # Safety limit
-            if last_data_unit == 0x00:
-                break
+        fragments = 1
+        while last_data_unit != 0x00:
+            if fragments == MAX_USERDATA_FRAGMENTS:
+                raise S7ProtocolError(f"USERDATA answer exceeded the fragment limit ({MAX_USERDATA_FRAGMENTS})")
+            fragments += 1
 
             followup = self.protocol.build_userdata_followup_request(group, subfunction, sequence_number)
             response = self._send_receive(followup)
             self.protocol.check_userdata_response(response, S7UserDataGroup.SZL, S7UserDataSubfunction.READ_SZL)
-
-            # Check for errors
-            data_info = response.get("data", {})
-            return_code = data_info.get("return_code", 0xFF) if isinstance(data_info, dict) else 0xFF
-            if return_code != 0xFF:
-                break
 
             # Parse follow-up fragment (no SZL header)
             fragment = self.protocol.parse_read_szl_response(response, first_fragment=False)
@@ -2235,6 +2242,8 @@ class Client(ClientMixin):
 
         # Build S7SZL structure
         szl = S7SZL()
+        if len(accumulated_data) > len(szl.Data):
+            raise S7ProtocolError(f"SZL data of {len(accumulated_data)} bytes exceeds the {len(szl.Data)} bytes S7SZL holds")
         szl.Header.LengthDR = len(accumulated_data)
         szl.Header.NDR = 1
 

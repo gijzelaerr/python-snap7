@@ -36,6 +36,10 @@ class TPDUSize(IntEnum):
 
 logger = logging.getLogger(__name__)
 
+# Limits on one S7 PDU that the peer splits over several COTP data TPDUs.
+MAX_TSDU_SIZE = 65535
+MAX_TSDU_FRAGMENTS = 4096
+
 
 # S7 routing: the subnet ID and the target's address travel inside the calling and called
 # TSAPs of the COTP Connection Request, which grow to 28 bytes each. The layout is libnodave's
@@ -280,12 +284,39 @@ class ISOTCPConnection:
         """
         Receive data from ISO connection.
 
+        The peer may split one S7 PDU over several COTP data TPDUs; they are
+        joined up to the one that has the end-of-TSDU bit set.
+
         Returns:
             S7 PDU data
         """
         if not self.connected:
             raise S7ConnectionError("Not connected")
 
+        fragment, last = self._receive_fragment()
+        if last:
+            return fragment
+
+        # From here on a failure leaves part of a PDU behind, so it ends the connection.
+        data = bytearray(fragment)
+        try:
+            for _ in range(MAX_TSDU_FRAGMENTS - 1):
+                fragment, last = self._receive_fragment()
+                data.extend(fragment)
+                if len(data) > MAX_TSDU_SIZE:
+                    raise S7ConnectionError(f"Split S7 PDU exceeds {MAX_TSDU_SIZE} bytes")
+                if last:
+                    return bytes(data)
+            raise S7ConnectionError(f"Split S7 PDU exceeds {MAX_TSDU_FRAGMENTS} fragments")
+        except S7TimeoutError as e:
+            self.connected = False
+            raise S7ConnectionError("Timeout receiving the rest of a split S7 PDU") from e
+        except S7ConnectionError:
+            self.connected = False
+            raise
+
+    def _receive_fragment(self) -> tuple[bytes, bool]:
+        """Receive one COTP data TPDU: its data, and whether it ends the S7 PDU."""
         try:
             # Receive TPKT header (4 bytes)
             tpkt_header = self._recv_exact(4)
@@ -312,7 +343,8 @@ class ISOTCPConnection:
 
             # Parse COTP header and extract data
             logger.debug(f"Received TPKT: version={version} length={length} payload ({len(payload)} bytes): {payload.hex(' ')}")
-            return self._parse_cotp_data(payload)
+            data = self._parse_cotp_data(payload)
+            return data, bool(payload[2] & 0x80)
 
         except socket.timeout:
             self.connected = False

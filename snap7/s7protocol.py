@@ -74,6 +74,9 @@ class S7UserDataSubfunction(IntEnum):
     SET_CLOCK = 0x02
 
 
+# Most replies a client accepts for one USERDATA answer, such as an SZL or a block list.
+MAX_USERDATA_FRAGMENTS = 1000
+
 # USER_DATA services whose reply is never fragmented: block info, session passwords and the
 # clock. In the public captures every clock, set-clock and block-info reply has the
 # last-data-unit flag clear; only SZL and block-list replies set it.

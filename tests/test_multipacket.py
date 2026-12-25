@@ -502,7 +502,7 @@ def _sync_call(service: str, replies: list[tuple[int, int, bytes]]) -> Any:
     client.connected = True
     if service == "blocks":
         client.connection = cast(Any, ScriptedConnection(3, 2, replies))
-        return client.list_blocks_of_type(Block.DB, 100)
+        return client.list_blocks_of_type(Block.DB, 1000)
     client.connection = cast(Any, ScriptedConnection(4, 1, replies))
     szl = client.read_szl(0x001C, 0)
     return bytes(szl.Data[: szl.Header.LengthDR])
@@ -513,7 +513,7 @@ async def _async_call(service: str, replies: list[tuple[int, int, bytes]]) -> An
     client.connected = True
     if service == "blocks":
         client.connection = cast(Any, AsyncScriptedConnection(3, 2, replies))
-        return await client.list_blocks_of_type(Block.DB, 100)
+        return await client.list_blocks_of_type(Block.DB, 1000)
     client.connection = cast(Any, AsyncScriptedConnection(4, 1, replies))
     szl = await client.read_szl(0x001C, 0)
     return bytes(szl.Data[: szl.Header.LengthDR])
@@ -549,3 +549,44 @@ class TestFollowupReference:
     async def test_async_reply_ahead_is_refused(self, service: str) -> None:
         with pytest.raises(S7ProtocolError):
             await _async_call(service, [_first_reply(service)] + [(1, 0, WRONG_ENTRY)] * 4)
+
+
+@pytest.mark.client
+@pytest.mark.parametrize("service", ["blocks", "szl"])
+class TestFollowupLimit:
+    """An answer in many fragments is returned whole, or refused, but never cut short."""
+
+    def test_sync_refused_followup_is_an_error(self, service: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        receive = ScriptedConnection.receive_data
+
+        def refuse_followup(conn: ScriptedConnection) -> bytes:
+            reply = receive(conn)
+            return reply if conn.replies else reply[:22] + bytes([0x0A, 0, 0, 0])
+
+        monkeypatch.setattr(ScriptedConnection, "receive_data", refuse_followup)
+        with pytest.raises(S7ProtocolError, match="Object does not exist"):
+            _sync_call(service, [_first_reply(service), (0, 0, b"")])
+
+    def test_sync_more_than_100_fragments(self, service: str) -> None:
+        replies = [_first_reply(service)] + [(0, 1, ENTRY_2)] * 150 + [(0, 0, ENTRY_2)]
+        assert len(_sync_call(service, replies)) == len(_expected(service)) // 2 * 152
+        assert not replies
+
+    async def test_async_more_than_100_fragments(self, service: str) -> None:
+        replies = [_first_reply(service)] + [(0, 1, ENTRY_2)] * 150 + [(0, 0, ENTRY_2)]
+        assert len(await _async_call(service, replies)) == len(_expected(service)) // 2 * 152
+        assert not replies
+
+    def test_sync_endless_answer_is_refused(self, service: str) -> None:
+        with pytest.raises(S7ProtocolError, match="fragment limit"):
+            _sync_call(service, [_first_reply(service)] + [(0, 1, ENTRY_2)] * 1100)
+
+    async def test_async_endless_answer_is_refused(self, service: str) -> None:
+        with pytest.raises(S7ProtocolError, match="fragment limit"):
+            await _async_call(service, [_first_reply(service)] + [(0, 1, ENTRY_2)] * 1100)
+
+
+def test_szl_larger_than_the_structure_is_refused() -> None:
+    replies = [(0, 1, SZL_HEADER + bytes(200))] + [(0, 1, bytes(200))] * 90 + [(0, 0, bytes(200))]
+    with pytest.raises(S7ProtocolError, match="exceeds"):
+        _sync_call("szl", replies)

@@ -17,8 +17,15 @@ from typing import List, Any, Optional, Tuple, Type, Union
 from types import TracebackType
 from datetime import datetime
 
-from .connection import TPDUSize, build_routing_tsaps, parse_subnet_id, routing_address
-from .s7protocol import S7Protocol, S7UserDataGroup, S7UserDataSubfunction, get_return_code_description, mc7_code
+from .connection import MAX_TSDU_FRAGMENTS, MAX_TSDU_SIZE, TPDUSize, build_routing_tsaps, parse_subnet_id, routing_address
+from .s7protocol import (
+    MAX_USERDATA_FRAGMENTS,
+    S7Protocol,
+    S7UserDataGroup,
+    S7UserDataSubfunction,
+    get_return_code_description,
+    mc7_code,
+)
 from .datatypes import S7DataTypes, S7WordLen
 from .error import S7Error, S7ConnectionError, S7ProtocolError, S7TimeoutError
 from .client_base import ClientMixin, _instrumented
@@ -240,10 +247,37 @@ class AsyncISOTCPConnection:
             self._writer.transport.abort()
 
     async def receive_data(self) -> bytes:
-        """Receive data from ISO connection."""
+        """Receive data from ISO connection.
+
+        Joins an S7 PDU that the peer splits; see :meth:`snap7.connection.ISOTCPConnection.receive_data`.
+        """
         if not self.connected:
             raise S7ConnectionError("Not connected")
 
+        fragment, last = await self._receive_fragment()
+        if last:
+            return fragment
+
+        # From here on a failure leaves part of a PDU behind, so it ends the connection.
+        data = bytearray(fragment)
+        try:
+            for _ in range(MAX_TSDU_FRAGMENTS - 1):
+                fragment, last = await self._receive_fragment()
+                data.extend(fragment)
+                if len(data) > MAX_TSDU_SIZE:
+                    raise S7ConnectionError(f"Split S7 PDU exceeds {MAX_TSDU_SIZE} bytes")
+                if last:
+                    return bytes(data)
+            raise S7ConnectionError(f"Split S7 PDU exceeds {MAX_TSDU_FRAGMENTS} fragments")
+        except S7TimeoutError as e:
+            self.connected = False
+            raise S7ConnectionError("Timeout receiving the rest of a split S7 PDU") from e
+        except (S7ConnectionError, asyncio.CancelledError):
+            self.connected = False
+            raise
+
+    async def _receive_fragment(self) -> tuple[bytes, bool]:
+        """Receive one COTP data TPDU: its data, and whether it ends the S7 PDU."""
         try:
             tpkt_header = await self._recv_exact(4)
             version, reserved, length = struct.unpack(">BBH", tpkt_header)
@@ -266,7 +300,7 @@ class AsyncISOTCPConnection:
                 raise S7ConnectionError("Invalid Class 0 COTP TPDU number")
             if pdu_type != self.COTP_DT:
                 raise S7ConnectionError(f"Expected COTP DT, got {pdu_type:#02x}")
-            return payload[3:]
+            return payload[3:], bool(eot_num & 0x80)
 
         except asyncio.TimeoutError:
             self.connected = False
@@ -1176,19 +1210,17 @@ class AsyncClient(ClientMixin):
         group = params.get("group", 0x03) if isinstance(params, dict) else 0x03
         subfunction = params.get("subfunction", 0x02) if isinstance(params, dict) else 0x02
 
-        for _ in range(100):
-            if last_data_unit == 0x00:
-                break
+        fragments = 1
+        while last_data_unit != 0x00:
+            if fragments == MAX_USERDATA_FRAGMENTS:
+                raise S7ProtocolError(f"USERDATA answer exceeded the fragment limit ({MAX_USERDATA_FRAGMENTS})")
+            fragments += 1
 
             followup = self.protocol.build_userdata_followup_request(group, subfunction, sequence_number)
             response = await self._send_receive(followup)
             self.protocol.check_userdata_response(response, S7UserDataGroup.BLOCK_INFO, S7UserDataSubfunction.LIST_BLOCKS_OF_TYPE)
 
             data_info = response.get("data", {})
-            return_code = data_info.get("return_code", 0xFF) if isinstance(data_info, dict) else 0xFF
-            if return_code != 0xFF:
-                break
-
             accumulated_data.extend(data_info.get("data", b"") if isinstance(data_info, dict) else b"")
 
             params = response.get("parameters", {})
@@ -1504,18 +1536,15 @@ class AsyncClient(ClientMixin):
         group = params.get("group", 0x04) if isinstance(params, dict) else 0x04
         subfunction = params.get("subfunction", 0x01) if isinstance(params, dict) else 0x01
 
-        for _ in range(100):
-            if last_data_unit == 0x00:
-                break
+        fragments = 1
+        while last_data_unit != 0x00:
+            if fragments == MAX_USERDATA_FRAGMENTS:
+                raise S7ProtocolError(f"USERDATA answer exceeded the fragment limit ({MAX_USERDATA_FRAGMENTS})")
+            fragments += 1
 
             followup = self.protocol.build_userdata_followup_request(group, subfunction, sequence_number)
             response = await self._send_receive(followup)
             self.protocol.check_userdata_response(response, S7UserDataGroup.SZL, S7UserDataSubfunction.READ_SZL)
-
-            data_info = response.get("data", {})
-            return_code = data_info.get("return_code", 0xFF) if isinstance(data_info, dict) else 0xFF
-            if return_code != 0xFF:
-                break
 
             fragment = self.protocol.parse_read_szl_response(response, first_fragment=False)
             accumulated_data.extend(fragment["data"])
@@ -1526,6 +1555,8 @@ class AsyncClient(ClientMixin):
             sequence_number = params.get("sequence_number", 0) if isinstance(params, dict) else 0
 
         szl = S7SZL()
+        if len(accumulated_data) > len(szl.Data):
+            raise S7ProtocolError(f"SZL data of {len(accumulated_data)} bytes exceeds the {len(szl.Data)} bytes S7SZL holds")
         szl.Header.LengthDR = len(accumulated_data)
         szl.Header.NDR = 1
 
