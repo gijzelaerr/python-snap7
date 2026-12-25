@@ -6,6 +6,8 @@ Unreleased
 
 ### Bug fixes
 
+* `set_time()` now requires a literal decimal point before the milliseconds. Strings such as `0:0:0:1x500`
+  previously wrote a valid TIME value instead of raising `ValueError` (#1074).
 * A `DB` or `Row` layout can have a `#` comment after the type again, as `example/db_layouts.py` has. Since 2.1.0
   `43.1  Occupied  BOOL  # used by route` was read as a member `Occupied  BOOL  # used by` of type `route`, so
   `row["Occupied"]` raised `KeyError`. The type before the comment must be in upper case; any other `#`, as
@@ -18,6 +20,9 @@ Unreleased
   first part for the whole reply and the next part for the answer to a later request (#1072).
 * `list_blocks_of_type()` and `read_szl()` no longer cut a long answer short. They stopped after 100 follow-up replies;
   they now read up to 1000 and raise `S7ProtocolError` beyond that, or when an SZL does not fit in `S7SZL` (#1072).
+* `set_ltod()` and `set_ldt()` raise `ValueError` for a value below their range, a negative LTOD or an LDT before
+  1970-01-01, as `set_tod()` does for a negative TIME_OF_DAY. They raised `struct.error` from packing the negative
+  nanosecond count (#1073).
 
 3.9.0
 -----

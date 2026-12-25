@@ -394,6 +394,16 @@ class TestS7util(unittest.TestCase):
             set_time(data, 0, value)
             self.assertEqual(get_time(data, 0), value)
 
+    def test_set_time_requires_decimal_point(self) -> None:
+        data = bytearray(b"\xa5" * 4)
+        for value in ("0:0:0:1x500", "0:0:0:1,500", "0:0:0:1:500"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                set_time(data, 0, value)
+            self.assertEqual(data, bytearray(b"\xa5" * 4))
+        for value in ("0:0:0:1.5", "0:0:0:1.50", "0:0:0:1.500"):
+            set_time(data, 0, value)
+            self.assertEqual(get_time(data, 0), "0:0:0:1.500")
+
     def test_get_string(self) -> None:
         """
         Text extraction from string from bytearray
@@ -899,6 +909,18 @@ class TestNewSetters(unittest.TestCase):
         data = bytearray(4)
         with self.assertRaises(ValueError):
             set_tod(data, 0, datetime.timedelta(days=1))
+
+    def test_set_ltod_ldt_below_range(self) -> None:
+        from snap7.util import set_ldt, set_ltod
+
+        data = bytearray(8)
+        with self.assertRaises(ValueError):
+            set_ltod(data, 0, datetime.timedelta(microseconds=-1))
+        with self.assertRaises(ValueError):
+            set_ldt(data, 0, datetime.datetime(1969, 12, 31, 23, 59, 59, 999999))
+        self.assertEqual(data, bytearray(8))
+        set_ldt(data, 0, datetime.datetime(1970, 1, 1))
+        self.assertEqual(data, bytearray(8))
 
     def test_set_dtl(self) -> None:
         from snap7.util import set_dtl

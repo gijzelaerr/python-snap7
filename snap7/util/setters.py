@@ -407,7 +407,7 @@ def set_time(bytearray_: Buffer, byte_index: int, time_string: str) -> Buffer:
             bytearray(b'\x8d\xda\xaf\x00')
     """
     _check_space(bytearray_, byte_index, 4)
-    match = re.fullmatch(r"(-?)(\d{1,2}):(2[0-3]|1?\d):([1-5]?\d):([1-5]?\d).(\d{1,3})", time_string)
+    match = re.fullmatch(r"(-?)(\d{1,2}):(2[0-3]|1?\d):([1-5]?\d):([1-5]?\d)\.(\d{1,3})", time_string)
     if match:
         sign = -1 if match[1] else 1
         days, hours, minutes, seconds = (int(part) for part in match.groups()[1:5])
@@ -907,8 +907,8 @@ def set_ltod(bytearray_: Buffer, byte_index: int, value: timedelta) -> Buffer:
         >>> set_ltod(data, 0, timedelta(hours=12, minutes=30))
     """
     _check_space(bytearray_, byte_index, 8)
-    if value.days >= 1:
-        raise ValueError("LTOD value must be less than 24 hours")
+    if value.days >= 1 or value < timedelta(0):
+        raise ValueError("LTOD value must be between 0 and 24 hours")
     nanoseconds = (value.days * 86400 + value.seconds) * 1_000_000_000 + value.microseconds * 1000
     bytearray_[byte_index : byte_index + 8] = struct.pack(">Q", nanoseconds)
     return bytearray_
@@ -937,6 +937,8 @@ def set_ldt(bytearray_: Buffer, byte_index: int, value: datetime) -> Buffer:
     """
     _check_space(bytearray_, byte_index, 8)
     epoch = datetime(1970, 1, 1)
+    if value < epoch:
+        raise ValueError("LDT value must not be earlier than 1970-01-01")
     delta = value - epoch
     nanoseconds = (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1000
     bytearray_[byte_index : byte_index + 8] = struct.pack(">Q", nanoseconds)
