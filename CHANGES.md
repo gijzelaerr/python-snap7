@@ -14,7 +14,7 @@ Unreleased
   raised a bare `ValueError`; only a `float` was accepted (#1068).
 * `set_ltod()` and `set_ldt()` raise `ValueError` for a value below their range, a negative LTOD or an LDT before
   1970-01-01, as `set_tod()` does for a negative TIME_OF_DAY. They raised `struct.error` from packing the negative
-  nanosecond count.
+  nanosecond count (#1073).
 
 3.9.0
 -----
