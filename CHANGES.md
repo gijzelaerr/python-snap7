@@ -12,6 +12,9 @@ Unreleased
   in `Main Pump #1` or `Valve Time #1`, is still part of the name (#1067).
 * `Row` writes an `int` to an `LREAL` field, as it already does for `REAL`. `row["x"] = 5` on an `LREAL` member
   raised a bare `ValueError`; only a `float` was accepted (#1068).
+* `set_ltod()` and `set_ldt()` raise `ValueError` for a value below their range, a negative LTOD or an LDT before
+  1970-01-01, as `set_tod()` does for a negative TIME_OF_DAY. They raised `struct.error` from packing the negative
+  nanosecond count (#1073).
 
 3.9.0
 -----
