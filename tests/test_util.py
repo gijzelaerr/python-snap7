@@ -394,6 +394,16 @@ class TestS7util(unittest.TestCase):
             set_time(data, 0, value)
             self.assertEqual(get_time(data, 0), value)
 
+    def test_set_time_requires_decimal_point(self) -> None:
+        data = bytearray(b"\xa5" * 4)
+        for value in ("0:0:0:1x500", "0:0:0:1,500", "0:0:0:1:500"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                set_time(data, 0, value)
+            self.assertEqual(data, bytearray(b"\xa5" * 4))
+        for value in ("0:0:0:1.5", "0:0:0:1.50", "0:0:0:1.500"):
+            set_time(data, 0, value)
+            self.assertEqual(get_time(data, 0), "0:0:0:1.500")
+
     def test_get_string(self) -> None:
         """
         Text extraction from string from bytearray
