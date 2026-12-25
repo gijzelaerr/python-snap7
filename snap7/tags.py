@@ -604,7 +604,8 @@ def encode_tag(tag: Tag, buf: bytearray, value: Any, encoding: str = "latin-1") 
         encoding: Character encoding for ``STRING`` and ``FSTRING``.
 
     Raises:
-        ValueError: If the tag's type is unknown or has no encoder.
+        ValueError: If the tag's type is unknown or has no encoder, or if an array
+            tag does not get exactly ``tag.count`` values.
     """
     upper = tag.datatype.upper()
     match = _STRING_RE.match(upper)
@@ -620,17 +621,16 @@ def encode_tag(tag: Tag, buf: bytearray, value: Any, encoding: str = "latin-1") 
             util.set_wstring(buf, 0, value, length)
             return
 
-    if upper == "BOOL" and tag.count > 1:
+    if tag.count > 1:
         values = list(value)
         if len(values) != tag.count:
-            raise ValueError(f"expected {tag.count} BOOL values, got {len(values)}")
-        for i, v in enumerate(values):
-            util.set_bool(buf, (tag.bit + i) // 8, (tag.bit + i) % 8, v)
-        return
-
-    if tag.count > 1:
+            raise ValueError(f"expected {tag.count} {upper} values, got {len(values)}")
+        if upper == "BOOL":
+            for i, v in enumerate(values):
+                util.set_bool(buf, (tag.bit + i) // 8, (tag.bit + i) % 8, v)
+            return
         per = tag.size // tag.count
-        for i, v in enumerate(value):
+        for i, v in enumerate(values):
             _encode_scalar(upper, buf, i * per, v, tag.bit)
         return
 
