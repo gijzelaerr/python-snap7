@@ -193,6 +193,14 @@ class TestTagCodec:
         with pytest.raises(ValueError):
             encode_tag(tag, bytearray(2), 1)
 
+    @pytest.mark.parametrize("value", [[], [1, 2], [1, 2, 3, 4]])
+    def test_wrong_number_of_array_values(self, value: list[int]) -> None:
+        tag = parse_tag("DB1:0:INT[3]")
+        buf = bytearray(b"123456")
+        with pytest.raises(ValueError, match=f"expected 3 INT values, got {len(value)}"):
+            encode_tag(tag, buf, value)
+        assert buf == bytearray(b"123456")
+
     def test_private_names_still_work(self) -> None:
         from snap7.client import _decode_tag, _encode_tag
 
