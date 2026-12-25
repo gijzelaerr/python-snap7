@@ -29,6 +29,8 @@ Unreleased
   nanosecond count (#1073).
 * `write_tag()` and `encode_tag()` raise `ValueError` when an array tag gets the wrong number of values, as they already
   did for `BOOL` arrays. `write_tag("DB1:0:INT[5]", [1, 2])` wrote 0 to the other three elements in the PLC (#1076).
+* The text of a tag for a BOOL array keeps the number of elements. `str(parse_tag("DB1.DBX9.4:BOOL[6]"))` was
+  `DB1.DBX9.4:BOOL`, which reads back as a single bit.
 
 3.9.0
 -----
