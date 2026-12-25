@@ -6,6 +6,8 @@ Unreleased
 
 ### Bug fixes
 
+* `set_time()` now requires a literal decimal point before the milliseconds. Strings such as `0:0:0:1x500`
+  previously wrote a valid TIME value instead of raising `ValueError` (#1074).
 * A `DB` or `Row` layout can have a `#` comment after the type again, as `example/db_layouts.py` has. Since 2.1.0
   `43.1  Occupied  BOOL  # used by route` was read as a member `Occupied  BOOL  # used by` of type `route`, so
   `row["Occupied"]` raised `KeyError`. The type before the comment must be in upper case; any other `#`, as
