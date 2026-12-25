@@ -24,7 +24,7 @@ Unreleased
   1970-01-01, as `set_tod()` does for a negative TIME_OF_DAY. They raised `struct.error` from packing the negative
   nanosecond count (#1073).
 * `write_tag()` and `encode_tag()` raise `ValueError` when an array tag gets the wrong number of values, as they already
-  did for `BOOL` arrays. `write_tag("DB1:0:INT[5]", [1, 2])` wrote 0 to the other three elements in the PLC.
+  did for `BOOL` arrays. `write_tag("DB1:0:INT[5]", [1, 2])` wrote 0 to the other three elements in the PLC (#1076).
 
 3.9.0
 -----
