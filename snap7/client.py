@@ -332,6 +332,9 @@ class Client(ClientMixin):
         """
         conn = self._get_connection()
 
+        # Not protocol.sequence: a heartbeat probe may have issued a newer one since this request was built.
+        expected = struct.unpack(">H", request[4:6])[0]
+
         with self._reconnect_lock:
             self._send_data(conn, request)
             if sent is not None:
@@ -342,7 +345,7 @@ class Client(ClientMixin):
                 response = self.protocol.parse_response(response_data)
 
                 try:
-                    self.protocol.validate_pdu_reference(response["sequence"])
+                    self.protocol.validate_pdu_reference(response["sequence"], expected)
                     return response
                 except S7StalePacketError:
                     if attempt < max_stale_retries:
@@ -1248,27 +1251,34 @@ class Client(ClientMixin):
 
             # Receive responses, matching by sequence number
             results: dict[int, dict[str, Any]] = {}
-            remaining = len(requests)
+            error: Optional[S7ProtocolError] = None
             deadline = time.monotonic() + conn.timeout
 
-            while remaining > 0:
+            while pending:
                 wait_time = deadline - time.monotonic()
-                if wait_time <= 0:
-                    raise S7TimeoutError(f"Timeout waiting for {remaining} parallel response(s)")
-
-                if not conn.data_available(timeout=wait_time):
-                    raise S7TimeoutError(f"Timeout waiting for {remaining} parallel response(s)")
+                if wait_time <= 0 or not conn.data_available(timeout=wait_time):
+                    conn.connected = False  # as in _receive: a late reply must not meet a later request
+                    raise S7TimeoutError(f"Timeout waiting for {len(pending)} parallel response(s)")
 
                 response_data = self._receive(conn)
-                response = self.protocol.parse_response(response_data)
+                try:
+                    response = self.protocol.parse_response(response_data)
+                except S7ProtocolError as e:
+                    # Read the other replies before raising, so none is left for a later request.
+                    if len(response_data) < 6 or pending.pop(struct.unpack(">H", response_data[4:6])[0], None) is None:
+                        conn.connected = False
+                        raise
+                    error = error or e
+                    continue
                 resp_seq = response["sequence"]
 
                 if resp_seq in pending:
-                    packet_index = pending.pop(resp_seq)
-                    results[packet_index] = response
-                    remaining -= 1
+                    results[pending.pop(resp_seq)] = response
                 else:
                     logger.warning(f"Discarding unexpected response with sequence {resp_seq}")
+
+            if error is not None:
+                raise error
 
         return results
 
