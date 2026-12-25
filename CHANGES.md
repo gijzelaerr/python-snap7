@@ -1,8 +1,14 @@
 CHANGES
 ========
 
-Unreleased
-----------
+3.9.1
+-----
+
+### Upgrading
+
+* `write_tag()` and `encode_tag()` raise `ValueError` when an array tag does not get exactly as many values as it has
+  elements, also for a string that is shorter than a `CHAR[n]` tag. Such a string used to be filled up with 0 (#1076).
+* `set_time()` raises `ValueError` for text without a decimal point before the milliseconds (#1074).
 
 ### Bug fixes
 
