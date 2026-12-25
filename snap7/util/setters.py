@@ -407,7 +407,7 @@ def set_time(bytearray_: Buffer, byte_index: int, time_string: str) -> Buffer:
             bytearray(b'\x8d\xda\xaf\x00')
     """
     _check_space(bytearray_, byte_index, 4)
-    match = re.fullmatch(r"(-?)(\d{1,2}):(2[0-3]|1?\d):([1-5]?\d):([1-5]?\d).(\d{1,3})", time_string)
+    match = re.fullmatch(r"(-?)(\d{1,2}):(2[0-3]|1?\d):([1-5]?\d):([1-5]?\d)\.(\d{1,3})", time_string)
     if match:
         sign = -1 if match[1] else 1
         days, hours, minutes, seconds = (int(part) for part in match.groups()[1:5])
