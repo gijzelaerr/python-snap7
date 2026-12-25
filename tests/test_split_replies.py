@@ -3,6 +3,7 @@
 import asyncio
 import socket
 import struct
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -25,10 +26,19 @@ def tpdu(data: bytes, last: bool) -> bytes:
     return struct.pack(">BBHBBB", 3, 0, len(data) + 7, 2, 0xF0, 0x80 if last else 0x00) + data
 
 
+def send_quietly(sock: socket.socket, stream: bytes) -> None:
+    try:
+        sock.sendall(stream)
+    except OSError:
+        pass  # the receiver gave up on the stream
+
+
 def receive_sync(stream: bytes, count: int = 1) -> tuple[list[bytes], ISOTCPConnection]:
     ours, peer = socket.socketpair()
+    peer.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)  # as small as on macOS, on every platform
     with ours, peer:
-        peer.sendall(stream)
+        # From a thread: the stream can be larger than the socket buffers, which are small on macOS.
+        threading.Thread(target=send_quietly, args=(peer, stream), daemon=True).start()
         conn = ISOTCPConnection("127.0.0.1")
         conn.socket = ours
         conn.connected = True
