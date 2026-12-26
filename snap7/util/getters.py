@@ -43,6 +43,15 @@ def _check_bit_index(bool_index: int) -> None:
         raise ValueError(f"Bit index must be 0-7, got {bool_index}")
 
 
+def _read_bytes(buffer: Buffer, byte_index: int, size: int) -> bytes:
+    """Return ``size`` bytes from ``buffer`` at ``byte_index`` as unsigned bytes.
+
+    Masking handles signed buffers (such as ``c_byte`` arrays or signed
+    :class:`memoryview` objects) without writing to the buffer.
+    """
+    return bytes(b & 0xFF for b in buffer[byte_index : byte_index + size])
+
+
 def get_bool(bytearray_: Buffer, byte_index: int, bool_index: int) -> bool:
     """Get the boolean value from location in bytearray
 
@@ -180,8 +189,7 @@ def get_real(bytearray_: Buffer, byte_index: int) -> float:
             123.32099914550781
     """
     _check_space(bytearray_, byte_index, 4)
-    x = bytearray_[byte_index : byte_index + 4]
-    real: float = struct.unpack(">f", struct.pack("4B", *x))[0]
+    real: float = struct.unpack(">f", _read_bytes(bytearray_, byte_index, 4))[0]
     return real
 
 
@@ -213,7 +221,7 @@ def get_fstring(
         'hello world    '
     """
     _check_space(bytearray_, byte_index, max_length)
-    raw = bytes(bytearray_[byte_index : byte_index + max_length])
+    raw = _read_bytes(bytearray_, byte_index, max_length)
     string = raw.decode(encoding)
 
     if remove_padding:
@@ -246,8 +254,8 @@ def get_string(bytearray_: Buffer, byte_index: int, encoding: str = "latin-1") -
     """
 
     _check_space(bytearray_, byte_index, 2)
-    str_length = int(bytearray_[byte_index + 1])
-    max_string_size = int(bytearray_[byte_index])
+    str_length = bytearray_[byte_index + 1] & 0xFF
+    max_string_size = bytearray_[byte_index] & 0xFF
 
     if str_length > max_string_size or max_string_size > 254:
         logger.error("The string is too big for the size encountered in specification")
@@ -260,7 +268,7 @@ def get_string(bytearray_: Buffer, byte_index: int, encoding: str = "latin-1") -
         raise BufferTooShortError(
             f"String contains {str_length} chars, but only {len(bytearray_) - byte_index - 2} bytes are in the buffer"
         )
-    raw = bytes(bytearray_[byte_index + 2 : byte_index + 2 + str_length])
+    raw = _read_bytes(bytearray_, byte_index + 2, str_length)
     return raw.decode(encoding)
 
 
@@ -285,8 +293,7 @@ def get_dword(bytearray_: Buffer, byte_index: int) -> int:
             4294967295
     """
     _check_space(bytearray_, byte_index, 4)
-    data = bytearray_[byte_index : byte_index + 4]
-    dword: int = struct.unpack(">I", struct.pack("4B", *data))[0]
+    dword: int = struct.unpack(">I", _read_bytes(bytearray_, byte_index, 4))[0]
     return dword
 
 
@@ -313,8 +320,7 @@ def get_dint(bytearray_: Buffer, byte_index: int) -> int:
             2147483647
     """
     _check_space(bytearray_, byte_index, 4)
-    data = bytearray_[byte_index : byte_index + 4]
-    dint: int = struct.unpack(">i", struct.pack("4B", *data))[0]
+    dint: int = struct.unpack(">i", _read_bytes(bytearray_, byte_index, 4))[0]
     return dint
 
 
@@ -341,8 +347,7 @@ def get_udint(bytearray_: Buffer, byte_index: int) -> int:
             4294967295
     """
     _check_space(bytearray_, byte_index, 4)
-    data = bytearray_[byte_index : byte_index + 4]
-    dint: int = struct.unpack(">I", struct.pack("4B", *data))[0]
+    dint: int = struct.unpack(">I", _read_bytes(bytearray_, byte_index, 4))[0]
     return dint
 
 
@@ -371,7 +376,7 @@ def get_s5time(bytearray_: Buffer, byte_index: int) -> str:
             '0:00:12.300000'
     """
     _check_space(bytearray_, byte_index, 2)
-    word = int.from_bytes(bytearray_[byte_index : byte_index + 2], byteorder="big")
+    word = int.from_bytes(_read_bytes(bytearray_, byte_index, 2), byteorder="big")
     time_base_ms = (10, 100, 1000, 10000)[(word >> 12) & 0x3]
     digits = ((word >> 8) & 0xF, (word >> 4) & 0xF, word & 0xF)
     if any(digit > 9 for digit in digits):
@@ -413,6 +418,7 @@ def get_date_time_object(bytearray_: Buffer, byte_index: int) -> datetime:
     _check_space(bytearray_, byte_index, 8)
 
     def bcd_to_byte(byte: int) -> int:
+        byte &= 0xFF
         return (byte >> 4) * 10 + (byte & 0xF)
 
     year = bcd_to_byte(bytearray_[byte_index])
@@ -426,7 +432,7 @@ def get_date_time_object(bytearray_: Buffer, byte_index: int) -> datetime:
     # plc save miliseconds in two bytes with the most signifanct byte used only
     # in the last byte for microseconds the other for weekday
     # * 1000 because pythoin datetime needs microseconds not milli
-    microsec = (bcd_to_byte(bytearray_[byte_index + 6]) * 10 + bcd_to_byte(bytearray_[byte_index + 7] >> 4)) * 1000
+    microsec = (bcd_to_byte(bytearray_[byte_index + 6]) * 10 + bcd_to_byte((bytearray_[byte_index + 7] & 0xFF) >> 4)) * 1000
 
     return datetime(year, month, day, hour, min_, sec, microsec)
 
@@ -454,7 +460,7 @@ def get_time(bytearray_: Buffer, byte_index: int) -> str:
             '24:20:31:23.647'
     """
     _check_space(bytearray_, byte_index, 4)
-    data_bytearray = bytearray_[byte_index : byte_index + 4]
+    data_bytearray = _read_bytes(bytearray_, byte_index, 4)
     bits = 32
     sign = 1
     byte_str = data_bytearray.hex()
@@ -524,7 +530,7 @@ def get_sint(bytearray_: Buffer, byte_index: int) -> int:
             127
     """
     _check_space(bytearray_, byte_index, 1)
-    data = bytearray_[byte_index]
+    data = bytearray_[byte_index] & 0xFF
     packed = struct.pack("B", data)
     value: int = struct.unpack(">b", packed)[0]
     return value
@@ -556,8 +562,7 @@ def get_lint(bytearray_: Buffer, byte_index: int) -> int:
     """
 
     _check_space(bytearray_, byte_index, 8)
-    raw_lint = bytearray_[byte_index : byte_index + 8]
-    lint = struct.unpack(">q", struct.pack("8B", *raw_lint))[0]
+    lint = struct.unpack(">q", _read_bytes(bytearray_, byte_index, 8))[0]
     return int(lint)
 
 
@@ -584,7 +589,7 @@ def get_lreal(bytearray_: Buffer, byte_index: int) -> float:
         12345.12345
     """
     _check_space(bytearray_, byte_index, 8)
-    return float(struct.unpack_from(">d", bytearray_, offset=byte_index)[0])
+    return float(struct.unpack(">d", _read_bytes(bytearray_, byte_index, 8))[0])
 
 
 def get_lword(bytearray_: Buffer, byte_index: int) -> int:
@@ -608,8 +613,7 @@ def get_lword(bytearray_: Buffer, byte_index: int) -> int:
         43981
     """
     _check_space(bytearray_, byte_index, 8)
-    data = bytearray_[byte_index : byte_index + 8]
-    lword: int = struct.unpack(">Q", struct.pack("8B", *data))[0]
+    lword: int = struct.unpack(">Q", _read_bytes(bytearray_, byte_index, 8))[0]
     return lword
 
 
@@ -634,15 +638,13 @@ def get_ulint(bytearray_: Buffer, byte_index: int) -> int:
         12345
     """
     _check_space(bytearray_, byte_index, 8)
-    raw_ulint = bytearray_[byte_index : byte_index + 8]
-    lint: int = struct.unpack(">Q", struct.pack("8B", *raw_ulint))[0]
+    lint: int = struct.unpack(">Q", _read_bytes(bytearray_, byte_index, 8))[0]
     return lint
 
 
 def get_tod(bytearray_: Buffer, byte_index: int) -> timedelta:
     _check_space(bytearray_, byte_index, 4)
-    byte_range = byte_index + 4
-    time_val = timedelta(milliseconds=int.from_bytes(bytearray_[byte_index:byte_range], byteorder="big"))
+    time_val = timedelta(milliseconds=int.from_bytes(_read_bytes(bytearray_, byte_index, 4), byteorder="big"))
     if time_val.days >= 1:
         raise ValueError("Time_Of_Date can't be extracted from bytearray. Bytearray contains unexpected values.")
     return time_val
@@ -650,8 +652,7 @@ def get_tod(bytearray_: Buffer, byte_index: int) -> timedelta:
 
 def get_date(bytearray_: Buffer, byte_index: int = 0) -> date:
     _check_space(bytearray_, byte_index, 2)
-    byte_range = byte_index + 2
-    date_val = date(1990, 1, 1) + timedelta(days=int.from_bytes(bytearray_[byte_index:byte_range], byteorder="big"))
+    date_val = date(1990, 1, 1) + timedelta(days=int.from_bytes(_read_bytes(bytearray_, byte_index, 2), byteorder="big"))
     if date_val > date(2168, 12, 31):
         raise ValueError("date_val is higher than specification allows.")
     return date_val
@@ -678,8 +679,7 @@ def get_ltime(bytearray_: Buffer, byte_index: int) -> timedelta:
         datetime.timedelta(seconds=1)
     """
     _check_space(bytearray_, byte_index, 8)
-    raw = bytearray_[byte_index : byte_index + 8]
-    nanoseconds: int = struct.unpack(">q", struct.pack("8B", *raw))[0]
+    nanoseconds: int = struct.unpack(">q", _read_bytes(bytearray_, byte_index, 8))[0]
     # timedelta holds microseconds; drop the sub-microsecond part towards zero, so that
     # -1500 ns reads as -1 us like 1500 ns reads as 1 us (floor division would give -2 us).
     microseconds = abs(nanoseconds) // 1000
@@ -702,8 +702,7 @@ def get_ltod(bytearray_: Buffer, byte_index: int) -> timedelta:
         timedelta value representing time of day.
     """
     _check_space(bytearray_, byte_index, 8)
-    raw = bytearray_[byte_index : byte_index + 8]
-    nanoseconds: int = struct.unpack(">Q", struct.pack("8B", *raw))[0]
+    nanoseconds: int = struct.unpack(">Q", _read_bytes(bytearray_, byte_index, 8))[0]
     result = timedelta(microseconds=nanoseconds // 1000)
     if result.days >= 1:
         raise ValueError("LTOD value exceeds 24 hours")
@@ -725,8 +724,7 @@ def get_ldt(bytearray_: Buffer, byte_index: int) -> datetime:
         datetime value.
     """
     _check_space(bytearray_, byte_index, 8)
-    raw = bytearray_[byte_index : byte_index + 8]
-    nanoseconds: int = struct.unpack(">Q", struct.pack("8B", *raw))[0]
+    nanoseconds: int = struct.unpack(">Q", _read_bytes(bytearray_, byte_index, 8))[0]
     epoch = datetime(1970, 1, 1)
     return epoch + timedelta(microseconds=nanoseconds // 1000)
 
@@ -753,11 +751,11 @@ def get_dtl(bytearray_: Buffer, byte_index: int) -> datetime:
         datetime value (microsecond precision; sub-microsecond nanoseconds are truncated).
     """
     _check_space(bytearray_, byte_index, 12)
-    nanoseconds = struct.unpack(">I", bytearray_[byte_index + 8 : byte_index + 12])[0]
+    nanoseconds = struct.unpack(">I", _read_bytes(bytearray_, byte_index + 8, 4))[0]
     microsecond = nanoseconds // 1000
 
     time_to_datetime = datetime(
-        year=int.from_bytes(bytearray_[byte_index : byte_index + 2], byteorder="big"),
+        year=int.from_bytes(_read_bytes(bytearray_, byte_index, 2), byteorder="big"),
         month=int(bytearray_[byte_index + 2]),
         day=int(bytearray_[byte_index + 3]),
         hour=int(bytearray_[byte_index + 5]),
@@ -791,7 +789,7 @@ def get_char(bytearray_: Buffer, byte_index: int) -> str:
         'C'
     """
     _check_space(bytearray_, byte_index, 1)
-    char = chr(bytearray_[byte_index])
+    char = chr(bytearray_[byte_index] & 0xFF)
     return char
 
 
@@ -816,8 +814,8 @@ def get_wchar(bytearray_: Buffer, byte_index: int) -> str:
     """
     _check_space(bytearray_, byte_index, 2)
     if bytearray_[byte_index] == 0:
-        return chr(bytearray_[byte_index + 1])
-    return bytes(bytearray_[byte_index : byte_index + 2]).decode("utf-16-be")
+        return chr(bytearray_[byte_index + 1] & 0xFF)
+    return _read_bytes(bytearray_, byte_index, 2).decode("utf-16-be")
 
 
 def get_wstring(bytearray_: Buffer, byte_index: int) -> str:
@@ -847,12 +845,8 @@ def get_wstring(bytearray_: Buffer, byte_index: int) -> str:
     _check_space(bytearray_, byte_index, 4)
     wstring_start = byte_index + 4
 
-    max_wstring_size = bytearray_[byte_index : byte_index + 2]
-    packed = struct.pack("2B", *max_wstring_size)
-    max_wstring_chars = struct.unpack(">H", packed)[0]
-
-    wstr_length_raw = bytearray_[byte_index + 2 : byte_index + 4]
-    wstr_chars = struct.unpack(">H", struct.pack("2B", *wstr_length_raw))[0]
+    max_wstring_chars = struct.unpack(">H", _read_bytes(bytearray_, byte_index, 2))[0]
+    wstr_chars = struct.unpack(">H", _read_bytes(bytearray_, byte_index + 2, 2))[0]
 
     if wstr_chars > max_wstring_chars or max_wstring_chars > 16382:
         logger.error("The wstring is too big for the size encountered in specification")
@@ -867,4 +861,4 @@ def get_wstring(bytearray_: Buffer, byte_index: int) -> str:
         raise BufferTooShortError(
             f"WString contains {wstr_chars} chars, but only {len(bytearray_) - wstring_start} bytes are in the buffer"
         )
-    return bytes(bytearray_[wstring_start : wstring_start + wstr_bytes]).decode("utf-16-be")
+    return _read_bytes(bytearray_, wstring_start, wstr_bytes).decode("utf-16-be")

@@ -1,9 +1,11 @@
+import array
+import ctypes
 import datetime
 import logging
 import pytest
 import unittest
 import struct
-from typing import Callable, cast
+from typing import Any, Callable, cast
 from unittest.mock import MagicMock
 
 from snap7 import DB, Row
@@ -1867,3 +1869,92 @@ def test_get_string_short_buffer_raises(func, data) -> None:  # type: ignore[no-
 def test_get_string_oversized_length_message() -> None:
     with pytest.raises(TypeError, match=r"String contains 5 chars, but max\. 3 chars are expected"):
         get_string(bytearray([3, 5, 65, 66, 67, 68, 69]), 0)
+
+
+# Getter name, raw bytes containing values >= 0x80 (negative as signed c_byte), extra args after byte_index.
+_GETTER_BUFFER_CASES: list[tuple[str, bytes, tuple[object, ...]]] = [
+    ("get_bool", bytes([0xFE]), (1,)),
+    ("get_byte", bytes([0xFE]), ()),
+    ("get_word", bytes([0xFE, 0x8C]), ()),
+    ("get_int", bytes([0xFE, 0x8C]), ()),
+    ("get_uint", bytes([0xFE, 0x8C]), ()),
+    ("get_real", struct.pack(">f", -123.5), ()),
+    ("get_fstring", b"hi\xe9 ", (4,)),
+    ("get_string", bytes([254, 3]) + b"a\xe9b", ()),
+    ("get_dword", bytes([0xDE, 0xAD, 0xBE, 0xEF]), ()),
+    ("get_dint", struct.pack(">i", -123456789), ()),
+    ("get_udint", bytes([0xDE, 0xAD, 0xBE, 0xEF]), ()),
+    ("get_s5time", bytes([0x91, 0x23]), ()),
+    ("get_dt", bytes([0x99, 0x07, 0x12, 0x17, 0x32, 0x02, 0x85, 0x91]), ()),
+    ("get_date_time_object", bytes([0x99, 0x07, 0x12, 0x17, 0x32, 0x02, 0x85, 0x91]), ()),
+    ("get_time", struct.pack(">i", -123456789), ()),
+    ("get_usint", bytes([0xFE]), ()),
+    ("get_sint", bytes([0xFE]), ()),
+    ("get_lint", struct.pack(">q", -1234567890123456), ()),
+    ("get_lreal", struct.pack(">d", -123.456789), ()),
+    ("get_lword", bytes([0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED, 0xFA, 0xCE]), ()),
+    ("get_ulint", bytes([0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED, 0xFA, 0xCE]), ()),
+    ("get_tod", struct.pack(">I", 86399999), ()),
+    ("get_date", bytes([0x80, 0x90]), ()),
+    ("get_ltime", struct.pack(">q", -123456789012), ()),
+    ("get_ltod", struct.pack(">Q", 80000000000000), ()),
+    ("get_ldt", struct.pack(">Q", 1700000000_000000000), ()),
+    ("get_dtl", struct.pack(">HBBBBBB", 2024, 3, 15, 6, 12, 34, 56) + struct.pack(">I", 999999000), ()),
+    ("get_char", bytes([0xE9]), ()),
+    ("get_wchar", "\u00e9".encode("utf-16-be"), ()),
+    ("get_wchar", "\u8041".encode("utf-16-be"), ()),
+    ("get_wstring", struct.pack(">HH", 254, 2) + "a\u00e9".encode("utf-16-be"), ()),
+]
+
+
+def _make_signed_bytes(raw: bytes) -> list[int]:
+    return [b - 256 if b >= 128 else b for b in raw]
+
+
+@pytest.mark.util
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "bytes",
+        "readonly_memoryview",
+        "signed_memoryview",
+        "readonly_signed_memoryview",
+        "c_byte_array",
+        "c_ubyte_array",
+    ],
+)
+@pytest.mark.parametrize("name, raw, args", _GETTER_BUFFER_CASES)
+def test_getters_read_readonly_signed_and_ctypes_buffers(name: str, raw: bytes, args: tuple[object, ...], kind: str) -> None:
+    func = getattr(getters, name)
+    expected = func(bytearray(raw), 0, *args)
+    buf: Any
+    if kind == "bytes":
+        buf = raw
+    elif kind == "readonly_memoryview":
+        buf = memoryview(raw)
+    elif kind == "signed_memoryview":
+        buf = memoryview(array.array("b", _make_signed_bytes(raw)))
+    elif kind == "readonly_signed_memoryview":
+        buf = memoryview(array.array("b", _make_signed_bytes(raw))).toreadonly()
+    elif kind == "c_byte_array":
+        buf = (ctypes.c_byte * len(raw))(*_make_signed_bytes(raw))
+    else:
+        buf = (ctypes.c_ubyte * len(raw))(*raw)
+    assert func(buf, 0, *args) == expected
+
+
+@pytest.mark.util
+@pytest.mark.parametrize("ptr_type", [ctypes.c_byte, ctypes.c_uint8])
+@pytest.mark.parametrize(
+    "name, raw, args",
+    [case for case in _GETTER_BUFFER_CASES if case[0] not in ("get_string", "get_wstring")],
+)
+def test_getters_read_ctypes_pointers(
+    name: str, raw: bytes, args: tuple[object, ...], ptr_type: type[ctypes.c_byte] | type[ctypes.c_uint8]
+) -> None:
+    func = getattr(getters, name)
+    expected = func(bytearray(raw), 0, *args)
+    values = _make_signed_bytes(raw) if ptr_type is ctypes.c_byte else list(raw)
+    backing = (ptr_type * len(raw))(*values)
+    ptr = ctypes.cast(backing, ctypes.POINTER(ptr_type))
+    assert func(ptr, 0, *args) == expected
