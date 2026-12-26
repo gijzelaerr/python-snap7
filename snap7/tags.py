@@ -810,12 +810,12 @@ def _render_plc4x(tag: Tag) -> str:
 
     if tag.area == Area.DB:
         if dt_upper == "BOOL":
-            return f"DB{tag.db_number}.DBX{tag.byte_offset}.{tag.bit}:BOOL"
+            return f"DB{tag.db_number}.DBX{tag.byte_offset}.{tag.bit}:{dt_part.upper()}"
         return f"DB{tag.db_number}:{tag.byte_offset}:{dt_part}"
 
     prefix = _AREA_PREFIX.get(tag.area, "?")
     if dt_upper == "BOOL":
-        return f"{prefix}{tag.byte_offset}.{tag.bit}:BOOL"
+        return f"{prefix}{tag.byte_offset}.{tag.bit}:{dt_part.upper()}"
     return f"{prefix}{tag.byte_offset}:{dt_part}"
 
 

@@ -729,6 +729,12 @@ class TestTagStringRendering:
         assert str(tag) == "DB1:0:INT[5]"
         assert parse_tag(str(tag)).count == 5
 
+    @pytest.mark.parametrize("address", ["DB1.DBX9.4:BOOL[6]", "M9.4:BOOL[6]", "I0.0:BOOL[16]"])
+    def test_bool_array_keeps_count(self, address: str) -> None:
+        tag = parse_tag(address)
+        assert str(tag) == address
+        assert parse_tag(str(tag)) == tag
+
     def test_bare_tag_defaults_to_plc4x(self) -> None:
         t = Tag(area=Area.DB, db_number=1, byte_offset=4, datatype="REAL")
         assert str(t) == "DB1:4:REAL"
