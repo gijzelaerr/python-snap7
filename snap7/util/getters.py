@@ -84,10 +84,7 @@ def get_byte(bytearray_: Buffer, byte_index: int) -> int:
         value get from the byte index.
     """
     _check_space(bytearray_, byte_index, 1)
-    data = bytearray_[byte_index : byte_index + 1]
-    data[0] = data[0] & 0xFF
-    packed = struct.pack("B", *data)
-    value: int = struct.unpack("B", packed)[0]
+    value: int = bytearray_[byte_index] & 0xFF
     return value
 
 
@@ -110,10 +107,8 @@ def get_word(bytearray_: Buffer, byte_index: int) -> int:
     """
     _check_space(bytearray_, byte_index, 2)
     data = bytearray_[byte_index : byte_index + 2]
-    data[1] = data[1] & 0xFF
-    data[0] = data[0] & 0xFF
-    packed = struct.pack("2B", *data)
-    value: int = struct.unpack(">H", packed)[0]
+    # mask, so a signed ctypes buffer (c_byte) reads as unsigned bytes, without writing to the buffer
+    value: int = struct.unpack(">H", struct.pack("2B", data[0] & 0xFF, data[1] & 0xFF))[0]
     return value
 
 
@@ -136,10 +131,8 @@ def get_int(bytearray_: Buffer, byte_index: int) -> int:
     """
     _check_space(bytearray_, byte_index, 2)
     data = bytearray_[byte_index : byte_index + 2]
-    data[1] = data[1] & 0xFF
-    data[0] = data[0] & 0xFF
-    packed = struct.pack("2B", *data)
-    value: int = struct.unpack(">h", packed)[0]
+    # mask, so a signed ctypes buffer (c_byte) reads as unsigned bytes, without writing to the buffer
+    value: int = struct.unpack(">h", struct.pack("2B", data[0] & 0xFF, data[1] & 0xFF))[0]
     return value
 
 
