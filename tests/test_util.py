@@ -1183,6 +1183,13 @@ class TestMemoryviewCompat(unittest.TestCase):
         set_time(mv, 0, "1:2:3:4.567")
         self.assertNotEqual(buf, bytearray(4))
 
+    def test_getters_read_only_memoryview(self) -> None:
+        mv = memoryview(b"\xfe\x0c")
+        self.assertEqual(get_byte(mv, 0), 0xFE)
+        self.assertEqual(getters.get_word(mv, 0), 0xFE0C)
+        self.assertEqual(get_int(mv, 0), -500)
+        self.assertEqual(getters.get_uint(mv, 0), 0xFE0C)
+
 
 _db_test_spec = """
 4       ID           INT
