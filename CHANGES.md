@@ -1,6 +1,15 @@
 CHANGES
 ========
 
+Unreleased
+----------
+
+### Bug fixes
+
+* All getters in `snap7.util` read signed buffers, such as a `c_byte` array, and ctypes arrays and pointers, such as the
+  `pData` of an `S7DataItem`. Most raised an error; `get_lreal()` read the address in a pointer instead of the data and
+  returned a wrong value (#1081).
+
 3.9.1
 -----
 

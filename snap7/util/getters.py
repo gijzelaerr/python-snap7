@@ -49,7 +49,10 @@ def _read_bytes(buffer: Buffer, byte_index: int, size: int) -> bytes:
     Masking handles signed buffers (such as ``c_byte`` arrays or signed
     :class:`memoryview` objects) without writing to the buffer.
     """
-    return bytes(b & 0xFF for b in buffer[byte_index : byte_index + size])
+    data = buffer[byte_index : byte_index + size]
+    if isinstance(data, (bytes, bytearray)) or (isinstance(data, memoryview) and data.format == "B"):
+        return bytes(data)  # already unsigned, and much faster than masking each byte of a long string
+    return bytes(b & 0xFF for b in data)
 
 
 def get_bool(bytearray_: Buffer, byte_index: int, bool_index: int) -> bool:

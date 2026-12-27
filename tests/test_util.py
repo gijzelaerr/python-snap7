@@ -1958,3 +1958,12 @@ def test_getters_read_ctypes_pointers(
     backing = (ptr_type * len(raw))(*values)
     ptr = ctypes.cast(backing, ctypes.POINTER(ptr_type))
     assert func(ptr, 0, *args) == expected
+
+
+@pytest.mark.util
+@pytest.mark.parametrize("make", [bytes, bytearray, memoryview])
+def test_read_bytes_copies_unsigned_buffers(make: Callable[[bytes], Any]) -> None:
+    raw = bytes(range(256))
+    data = getters._read_bytes(make(raw), 1, 255)
+    assert type(data) is bytes
+    assert data == raw[1:]
