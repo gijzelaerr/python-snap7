@@ -1,8 +1,8 @@
 CHANGES
 ========
 
-Unreleased
-----------
+3.9.2
+-----
 
 ### Bug fixes
 

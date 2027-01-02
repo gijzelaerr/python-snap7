@@ -988,7 +988,7 @@ wheels = [
 
 [[package]]
 name = "python-snap7"
-version = "3.9.1"
+version = "3.9.2"
 source = { editable = "." }
 
 [package.optional-dependencies]
